@@ -14,8 +14,11 @@ public class AdminChatController {
     }
     @GetMapping
     public Map<String, Object> feed(@RequestHeader(value="Authorization", required=false) String key,
-                                   @RequestParam String group) {
+                                   @RequestParam String group,
+                                   @RequestParam(required=false) Long beforeId,
+                                   @RequestParam(required=false) Long afterId,
+                                   @RequestParam(defaultValue="52") int limit) {
         auth.requireAdmin(key);
-        return service.feed(group);
+        return service.feed(group, beforeId, afterId, limit);
     }
 }

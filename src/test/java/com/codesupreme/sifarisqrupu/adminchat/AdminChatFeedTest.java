@@ -50,7 +50,68 @@ class AdminChatFeedTest {
     @Test void authenticationIsRequiredBeforeAnyChatRead() {
         var auth=mock(AdminPushAuth.class);var feed=mock(AdminChatService.class);
         when(auth.requireAdmin(null)).thenThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        assertThrows(ResponseStatusException.class,()->new AdminChatController(auth,feed).feed(null,"moto"));
+        assertThrows(ResponseStatusException.class,()->new AdminChatController(auth,feed).feed(null,"moto",null,null,52));
         verifyNoInteractions(feed);
+    }
+
+    @Test void historyUsesExclusiveCursorsAndDoesNotShiftWhenMessagesAreInsertedOrDeleted() {
+        var original = new ArrayList<Long>();
+        for (int i = 0; i < 135; i++) {
+            var chat = Chat.builder().groupId("1").message("Moto " + i)
+                    .timestamp(i < 70 ? "2026-11-20 23:59:59" : "2026-11-21 00:00:01").build();
+            em.persist(chat);
+            original.add(chat.getId());
+            em.persist(Chat.builder().groupId("0").message("Other " + i).build());
+        }
+        em.flush();
+        var first = service.feed("moto", null, null, 52);
+        var firstMessages = (List<AdminChatMessage>) first.get("messages");
+        assertEquals(52, firstMessages.size());
+        assertEquals(true, first.get("hasMore"));
+        var newest = firstMessages.get(firstMessages.size() - 1).id();
+
+        // Remove an unread message and create more than one page of new messages.
+        var removed = original.remove(20);
+        em.remove(em.find(Chat.class, removed));
+        var added = new ArrayList<Long>();
+        for (int i = 0; i < 65; i++) {
+            var chat = Chat.builder().groupId("1").message("New " + i).build();
+            em.persist(chat);
+            added.add(chat.getId());
+        }
+        em.flush();
+        em.clear();
+        var historyIds = new HashSet<Long>();
+        firstMessages.forEach(message -> assertTrue(historyIds.add(message.id())));
+        var page = first;
+        while ((boolean) page.get("hasMore")) {
+            page = service.feed("moto", (Long) page.get("nextBeforeId"), null, 52);
+            for (var message : (List<AdminChatMessage>) page.get("messages")) {
+                assertEquals("1", message.groupId());
+                assertTrue(historyIds.add(message.id()), "No duplicate at a page boundary");
+            }
+        }
+        assertEquals(new HashSet<>(original), historyIds);
+        assertFalse(historyIds.contains(removed));
+
+        var forward = service.feed("moto", null, newest, 52);
+        assertEquals(true, forward.get("hasMore"));
+        var caughtUp = new ArrayList<AdminChatMessage>((List<AdminChatMessage>) forward.get("messages"));
+        forward = service.feed("moto", null, (Long) forward.get("nextAfterId"), 52);
+        assertEquals(false, forward.get("hasMore"));
+        caughtUp.addAll((List<AdminChatMessage>) forward.get("messages"));
+        assertEquals(added, caughtUp.stream().map(AdminChatMessage::id).toList());
+        var empty = service.feed("moto", original.get(0), null, 52);
+        assertEquals(List.of(), empty.get("messages"));
+        assertEquals(false, empty.get("hasMore"));
+        assertNull(empty.get("nextBeforeId"));
+    }
+
+    @Test void cursorAndPageSizeAreValidated() {
+        assertThrows(ResponseStatusException.class, () -> service.feed("moto", 1L, 2L, 52));
+        assertThrows(ResponseStatusException.class, () -> service.feed("moto", 0L, null, 52));
+        assertThrows(ResponseStatusException.class, () -> service.feed("moto", null, -1L, 52));
+        assertThrows(ResponseStatusException.class, () -> service.feed("moto", null, null, 101));
+        assertThrows(ResponseStatusException.class, () -> service.feed("moto", null, null, 0));
     }
 }
