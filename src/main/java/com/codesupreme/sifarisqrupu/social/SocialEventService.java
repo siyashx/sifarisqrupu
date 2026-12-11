@@ -4,7 +4,7 @@ import org.springframework.stereotype.Service;import org.springframework.transac
 import java.util.*;import java.time.Instant;
 import static com.codesupreme.sifarisqrupu.social.SocialService.error;
 
-@Service @Transactional
+@Service @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 public class SocialEventService {
     public record Create(String title,String place,Long startsAt) {}
     private final SocialService social;private final SocialEventRepository events;private final SocialMemberRepository members;private final SocialTemplateRepository templates;

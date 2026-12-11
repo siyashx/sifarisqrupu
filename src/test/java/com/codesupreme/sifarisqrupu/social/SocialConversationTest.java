@@ -20,8 +20,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class SocialConversationTest {
     @Configuration @EntityScan(basePackageClasses={SocialSpace.class,User.class,Order.class})
     @EnableJpaRepositories(basePackageClasses={SocialSpaceRepository.class,com.codesupreme.sifarisqrupu.dao.user.UserRepository.class,OrderRepository.class})
-    @Import({SocialService.class,SocialViews.class,SocialConversationService.class,SocialEventService.class}) static class Config {}
+    @Import({SocialService.class,SocialViews.class,SocialConversationService.class,SocialEventService.class,SocialDeliveryGuard.class}) static class Config {}
     @Autowired SocialConversationService conversations;@Autowired SocialService messages;@Autowired SocialEventService events;@Autowired EntityManager em;
+    @Autowired SocialDeliveryGuard delivery;
     User a,b,c;Order order;
     User add(String name){var u=User.builder().name(name).phoneNumber("0501234567").password("private").build();em.persist(u);return u;}
     @BeforeEach void setup(){a=add("A");b=add("B");c=add("C");order=Order.builder().customerId(a.getId()).courierId(b.getId()).status("to_customer").isDisable(false).build();em.persist(order);}
@@ -40,6 +41,7 @@ class SocialConversationTest {
         long newId=(Long)conversations.order(c.getId(),order.getId()).get("id");assertNotEquals(oldId,newId);
         assertTrue(((List<?>)conversations.feed(c.getId(),newId,null,null,40).get("items")).isEmpty());
         assertEquals(true,conversations.feed(a.getId(),oldId,null,null,40).get("readOnly"));
+        assertTrue(((List<?>)conversations.list(b.getId()).get("items")).isEmpty());
     }
     @Test void personalBlockDoesNotPreventActiveOrderContactAndTerminalOrderIsReadonly(){
         long direct=(Long)conversations.direct(a.getId(),b.getId()).get("id");conversations.block(a.getId(),b.getId(),true);
@@ -55,5 +57,16 @@ class SocialConversationTest {
         assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));assertTrue(events.detail(b.getId(),id).toString().contains("0501234567"));
         assertEquals(events.share(a.getId(),id,false).get("id"),events.share(a.getId(),id,false).get("id"));
         events.finish(a.getId(),id,false);assertThrows(ResponseStatusException.class,()->events.join(c.getId(),id));
+    }
+    @Test void globalNotificationsRequireOptInAndAlreadyReadMessagesDoNotNotify(){
+        var message=messages.sendGlobal(a.getId(),send("one"));
+        var data=Map.of("scope","social","conversationId",message.get("conversationId").toString(),"messageSequence",message.get("sequence").toString());
+        assertFalse(delivery.allows(data,b.getId()));messages.mute(b.getId(),false);assertTrue(delivery.allows(data,b.getId()));messages.readGlobal(b.getId(),1);assertFalse(delivery.allows(data,b.getId()));
+    }
+    @Test void inboxPagesAllConversationsWithBoundedBatchQueries(){
+        for(int i=0;i<65;i++)conversations.direct(a.getId(),add("Peer "+i).getId());
+        em.flush();em.clear();var stats=em.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();stats.setStatisticsEnabled(true);stats.clear();
+        var first=conversations.list(a.getId(),null,null);assertEquals(60,((List<?>)first.get("items")).size());assertEquals(true,first.get("hasMore"));assertTrue(stats.getQueryExecutionCount()<=9,"Inbox must batch profiles, reads, last messages and counts");
+        var next=conversations.list(a.getId(),(Long)first.get("nextBeforeUpdatedAt"),(Long)first.get("nextBeforeId"));assertEquals(5,((List<?>)next.get("items")).size());assertEquals(false,next.get("hasMore"));
     }
 }

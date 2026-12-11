@@ -7,5 +7,6 @@ public interface SocialSpaceRepository extends JpaRepository<SocialSpace,Long> {
     Optional<SocialSpace> findBySpaceKey(String key);
     @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select s from SocialSpace s where s.id=:id")
     Optional<SocialSpace> lock(@Param("id") Long id);
-    List<SocialSpace> findByUserAOrUserBOrderByUpdatedAtDesc(Long a,Long b,org.springframework.data.domain.Pageable page);
+    @Query("select s from SocialSpace s where (s.userA=:actor or s.userB=:actor) and (s.updatedAt<:time or (s.updatedAt=:time and s.id<:id)) order by s.updatedAt desc,s.id desc")
+    List<SocialSpace> inbox(@Param("actor") Long actor,@Param("time") long time,@Param("id") long id,org.springframework.data.domain.Pageable page);
 }

@@ -6,5 +6,6 @@ import lombok.Setter;
 public class SocialPreference {
     @Id private Long userId;
     private boolean photoPromptHandled;
-    private boolean globalMuted;
+    private boolean globalMuted=true;
+    private long globalReadSequence;
 }

@@ -4,7 +4,7 @@ import com.codesupreme.sifarisqrupu.push.PushAuth;import org.springframework.web
 public class SocialConversationController {
     private final PushAuth auth;private final SocialConversationService service;
     public SocialConversationController(PushAuth auth,SocialConversationService service){this.auth=auth;this.service=service;}
-    @GetMapping("/conversations")public Map<String,Object> list(@RequestHeader("Authorization")String key){return service.list(auth.requireUser(key).getId());}
+    @GetMapping("/conversations")public Map<String,Object> list(@RequestHeader("Authorization")String key,@RequestParam(required=false)Long beforeUpdatedAt,@RequestParam(required=false)Long beforeId){return service.list(auth.requireUser(key).getId(),beforeUpdatedAt,beforeId);}
     @PostMapping("/conversations/direct/{userId}")public Map<String,Object> direct(@RequestHeader("Authorization")String key,@PathVariable Long userId){return service.direct(auth.requireUser(key).getId(),userId);}
     @PostMapping("/conversations/order/{orderId}")public Map<String,Object> order(@RequestHeader("Authorization")String key,@PathVariable Long orderId){return service.order(auth.requireUser(key).getId(),orderId);}
     @GetMapping("/conversations/{id}/messages")public Map<String,Object> feed(@RequestHeader("Authorization")String key,@PathVariable Long id,@RequestParam(required=false)Long beforeId,@RequestParam(required=false)Long afterId,@RequestParam(defaultValue="40")int limit){return service.feed(auth.requireUser(key).getId(),id,beforeId,afterId,limit);}

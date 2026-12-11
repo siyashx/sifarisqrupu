@@ -5,8 +5,9 @@ public class SocialAdminController {
     private final AdminPushAuth auth;private final SocialService chat;private final SocialEventService events;
     public SocialAdminController(AdminPushAuth auth,SocialService chat,SocialEventService events){this.auth=auth;this.chat=chat;this.events=events;}
     @GetMapping("/global/messages")public Map<String,Object> feed(@RequestHeader("Authorization")String key,@RequestParam(required=false)Long beforeId,@RequestParam(required=false)Long afterId,@RequestParam(defaultValue="40")int limit){auth.requireAdmin(key);return chat.global(beforeId,afterId,limit);}
+    @GetMapping("/global/messages/{id}")public Map<String,Object> message(@RequestHeader("Authorization")String key,@PathVariable Long id){auth.requireAdmin(key);return chat.globalDetail(id);}
     @PostMapping("/global/messages")public Map<String,Object> send(@RequestHeader("Authorization")String key,@RequestBody SocialService.Send body){auth.requireAdmin(key);return chat.sendAdmin(body);}
-    @PatchMapping("/global/messages/{id}")public Map<String,Object> edit(@RequestHeader("Authorization")String key,@PathVariable Long id,@RequestBody Map<String,String> body){auth.requireAdmin(key);return chat.editGlobal(0L,id,body.get("text"),true);}
+    @PutMapping("/global/messages/{id}")public Map<String,Object> edit(@RequestHeader("Authorization")String key,@PathVariable Long id,@RequestBody Map<String,String> body){auth.requireAdmin(key);return chat.editGlobal(0L,id,body.get("text"),true);}
     @DeleteMapping("/global/messages/{id}")public Map<String,Object> delete(@RequestHeader("Authorization")String key,@PathVariable Long id){auth.requireAdmin(key);chat.deleteGlobal(0L,id,true);return Map.of("ok",true);}
     @GetMapping("/events")public Map<String,Object> events(@RequestHeader("Authorization")String key,@RequestParam(required=false)Long beforeId){auth.requireAdmin(key);return events.list(0L,beforeId,true);}
     @PostMapping("/events")public Map<String,Object> create(@RequestHeader("Authorization")String key,@RequestBody SocialEventService.Create body){auth.requireAdmin(key);return events.create(0L,body,true);}

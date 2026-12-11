@@ -7,13 +7,15 @@ import java.util.*;
 
 @Service
 public class SocialDeliveryGuard {
-    private final SocialSpaceRepository spaces;private final SocialPreferenceRepository preferences;private final SocialBlockRepository blocks;private final OrderRepository orders;private final UserRepository users;
-    public SocialDeliveryGuard(SocialSpaceRepository spaces,SocialPreferenceRepository preferences,SocialBlockRepository blocks,OrderRepository orders,UserRepository users){this.spaces=spaces;this.preferences=preferences;this.blocks=blocks;this.orders=orders;this.users=users;}
+    private final SocialSpaceRepository spaces;private final SocialPreferenceRepository preferences;private final SocialBlockRepository blocks;private final OrderRepository orders;private final UserRepository users;private final SocialReadRepository reads;
+    public SocialDeliveryGuard(SocialSpaceRepository spaces,SocialPreferenceRepository preferences,SocialBlockRepository blocks,OrderRepository orders,UserRepository users,SocialReadRepository reads){this.spaces=spaces;this.preferences=preferences;this.blocks=blocks;this.orders=orders;this.users=users;this.reads=reads;}
     @Transactional(readOnly=true) public boolean allows(Map<String,String> data,Long userId){
         if(!users.findById(userId).map(u->!Boolean.TRUE.equals(u.getIsDisable())).orElse(false))return false;
         try{
             var s=spaces.findById(Long.valueOf(data.get("conversationId"))).orElse(null);if(s==null)return false;
-            if("GLOBAL".equals(s.getKind()))return !preferences.findById(userId).map(SocialPreference::isGlobalMuted).orElse(false);
+            long sequence=Long.parseLong(data.getOrDefault("messageSequence","0"));if(sequence<=0)return false;
+            if("GLOBAL".equals(s.getKind()))return preferences.findById(userId).map(p->!p.isGlobalMuted()&&p.getGlobalReadSequence()<sequence).orElse(false);
+            if(reads.findBySpaceIdAndUserId(s.getId(),userId).map(SocialRead::getSequence).orElse(0L)>=sequence)return false;
             if(!Objects.equals(userId,s.getUserA())&&!Objects.equals(userId,s.getUserB()))return false;
             if("DIRECT".equals(s.getKind()))return !blocks.existsByOwnerIdAndTargetId(s.getUserA(),s.getUserB())&&!blocks.existsByOwnerIdAndTargetId(s.getUserB(),s.getUserA());
             var o=orders.findById(s.getOrderId()).orElse(null);return o!=null&&!Boolean.TRUE.equals(o.getIsDisable())&&Objects.equals(o.getCustomerId(),s.getUserA())&&Objects.equals(o.getCourierId(),s.getUserB())&&Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""));

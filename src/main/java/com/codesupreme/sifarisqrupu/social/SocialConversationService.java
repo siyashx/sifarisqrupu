@@ -9,7 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import static com.codesupreme.sifarisqrupu.social.SocialService.error;
 
-@Service @Transactional
+@Service @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 public class SocialConversationService {
     private final SocialService social;private final OrderRepository orders;private final SocialReadRepository reads;private final SocialBlockRepository blocks;
     public SocialConversationService(SocialService social,OrderRepository orders,SocialReadRepository reads,SocialBlockRepository blocks){this.social=social;this.orders=orders;this.reads=reads;this.blocks=blocks;}
@@ -24,8 +24,39 @@ public class SocialConversationService {
     boolean readOnly(SocialSpace s){if("DIRECT".equals(s.getKind()))return blocked(s);var o=orders.findById(s.getOrderId()).orElse(null);return o==null||Boolean.TRUE.equals(o.getIsDisable())||!Objects.equals(s.getCourierId(),o.getCourierId())||!Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""));}
     Map<String,Object> describe(Long actor,SocialSpace s){var out=new LinkedHashMap<String,Object>();Long other=Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA();var u=social.users().findById(other).orElse(null);out.put("id",s.getId());out.put("kind",s.getKind());out.put("orderId",s.getOrderId());out.put("peer",u==null?Map.of("id",other,"name","İstifadəçi","photo",""):social.views().profile(u));out.put("readOnly",readOnly(s));out.put("blockedByMe",blocks.existsByOwnerIdAndTargetId(actor,other));out.put("peerReadSequence",reads.findBySpaceIdAndUserId(s.getId(),other).map(SocialRead::getSequence).orElse(0L));return out;}
     public Map<String,Object> feed(Long actor,Long id,Long before,Long after,int limit){var s=require(actor,id,false);var out=new LinkedHashMap<>(social.feed(s,before,after,limit));out.putAll(describe(actor,s));return out;}
-    public Map<String,Object> send(Long actor,Long id,SocialService.Send request){var s=require(actor,id,true);if("ORDER".equals(s.getKind())){orders.findByIdForUpdate(s.getOrderId()).orElseThrow();s=require(actor,id,true);}else social.lockUser(Math.min(s.getUserA(),s.getUserB()));s=require(actor,id,true);return social.save(s,actor,false,request,null);}
-    public Map<String,Object> list(Long actor){social.user(actor);var spaces=social.spaces().findByUserAOrUserBOrderByUpdatedAtDesc(actor,actor,PageRequest.of(0,60));var out=new ArrayList<Map<String,Object>>();for(var s:spaces)try{require(actor,s.getId(),false);var row=describe(actor,s);row.put("lastMessage",social.messages().findFirstBySpaceIdOrderByIdDesc(s.getId()).map(m->social.views().messages(List.of(m)).get(0)).orElse(null));long last=reads.findBySpaceIdAndUserId(s.getId(),actor).map(SocialRead::getSequence).orElse(0L);row.put("unread",social.messages().countBySpaceIdAndSequenceGreaterThanAndSenderIdNot(s.getId(),last,actor));out.add(row);}catch(org.springframework.web.server.ResponseStatusException ignored){}return Map.of("items",out);}
-    public Map<String,Object> read(Long actor,Long id,long sequence){var s=require(actor,id,false);social.spaces().lock(s.getId()).orElseThrow();String key=id+"-"+actor;var read=reads.findById(key).orElseGet(()->{var r=new SocialRead();r.setId(key);r.setSpaceId(id);r.setUserId(actor);return r;});read.setSequence(Math.max(read.getSequence(),Math.min(s.getSequence(),Math.max(0,sequence))));reads.save(read);social.events().publishEvent(new SocialChange(id,null,"READ",actor,Objects.equals(s.getUserA(),actor)?s.getUserB():s.getUserA(),s.getOrderId()));return Map.of("ok",true);}
+    public Map<String,Object> send(Long actor,Long id,SocialService.Send request){var s=require(actor,id,true);if("ORDER".equals(s.getKind())){var locked=orders.findByIdForUpdate(s.getOrderId()).orElseThrow();social.refreshOrder(locked);s=require(actor,id,true);}else social.lockUser(Math.min(s.getUserA(),s.getUserB()));s=require(actor,id,true);return social.save(s,actor,false,request,null);}
+    public Map<String,Object> list(Long actor){return list(actor,null,null);}
+    public Map<String,Object> list(Long actor,Long beforeUpdatedAt,Long beforeId){
+        social.user(actor);
+        var page=social.spaces().inbox(actor,beforeUpdatedAt==null?Long.MAX_VALUE:beforeUpdatedAt,beforeId==null?Long.MAX_VALUE:beforeId,PageRequest.of(0,61));
+        boolean more=page.size()>60;var spaces=page.subList(0,Math.min(60,page.size()));
+        var out=new ArrayList<Map<String,Object>>();var result=new LinkedHashMap<String,Object>();
+        result.put("items",out);result.put("hasMore",more);
+        if(spaces.isEmpty())return result;
+        var ids=spaces.stream().map(SocialSpace::getId).toList();
+        var peers=spaces.stream().map(s->Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA()).distinct().toList();
+        var people=new HashMap<Long,com.codesupreme.sifarisqrupu.model.user.User>();social.users().findAllById(peers).forEach(u->people.put(u.getId(),u));
+        var orderIds=spaces.stream().map(SocialSpace::getOrderId).filter(Objects::nonNull).distinct().toList();
+        var byOrder=new HashMap<Long,Order>();if(!orderIds.isEmpty())orders.findAllById(orderIds).forEach(o->byOrder.put(o.getId(),o));
+        var related=blocks.related(actor,peers);var byMe=new HashSet<Long>();var blocked=new HashSet<Long>();
+        for(var b:related){Long peer=Objects.equals(b.getOwnerId(),actor)?b.getTargetId():b.getOwnerId();blocked.add(peer);if(Objects.equals(b.getOwnerId(),actor))byMe.add(peer);}
+        var peerRead=new HashMap<Long,Long>();for(var r:reads.findBySpaceIdIn(ids))if(!Objects.equals(r.getUserId(),actor))peerRead.put(r.getSpaceId(),r.getSequence());
+        var latest=new HashMap<Long,SocialMessage>();social.messages().latest(ids).forEach(m->latest.put(m.getSpaceId(),m));
+        var unread=new HashMap<Long,Long>();social.messages().unreadCounts(ids,actor).forEach(r->unread.put((Long)r[0],(Long)r[1]));
+        // Actor can be the last sender; reuse its already-loaded profile for the batched view.
+        people.put(actor,social.user(actor));
+        for(var s:spaces){
+            Long peer=Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA();var o=byOrder.get(s.getOrderId());
+            boolean isOrder="ORDER".equals(s.getKind());
+            if(isOrder&&(o==null||!Objects.equals(o.getCustomerId(),s.getUserA())||Objects.equals(actor,s.getUserB())&&!Objects.equals(o.getCourierId(),actor)))continue;
+            boolean readOnly=isOrder?(Boolean.TRUE.equals(o.getIsDisable())||!Objects.equals(s.getCourierId(),o.getCourierId())||!Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""))):blocked.contains(peer);
+            var row=new LinkedHashMap<String,Object>();row.put("id",s.getId());row.put("kind",s.getKind());row.put("orderId",s.getOrderId());row.put("updatedAt",s.getUpdatedAt());
+            row.put("peer",people.containsKey(peer)?social.views().profile(people.get(peer)):Map.of("id",peer,"name","İstifadəçi","photo",""));
+            row.put("readOnly",readOnly);row.put("blockedByMe",byMe.contains(peer));row.put("peerReadSequence",peerRead.getOrDefault(s.getId(),0L));
+            row.put("lastMessage",latest.containsKey(s.getId())?social.views().message(latest.get(s.getId()),people):null);row.put("unread",unread.getOrDefault(s.getId(),0L));out.add(row);
+        }
+        var last=spaces.get(spaces.size()-1);result.put("nextBeforeUpdatedAt",last.getUpdatedAt());result.put("nextBeforeId",last.getId());return result;
+    }
+    public Map<String,Object> read(Long actor,Long id,long sequence){var s=require(actor,id,false);social.spaces().lock(s.getId()).orElseThrow();String key=id+"-"+actor;var read=reads.findById(key).orElseGet(()->{var r=new SocialRead();r.setId(key);r.setSpaceId(id);r.setUserId(actor);return r;});long previous=read.getSequence();read.setSequence(Math.max(previous,Math.min(s.getSequence(),Math.max(0,sequence))));reads.save(read);if(read.getSequence()>previous)social.events().publishEvent(new SocialChange(id,null,"READ",actor,Objects.equals(s.getUserA(),actor)?s.getUserB():s.getUserA(),s.getOrderId()));return Map.of("ok",true);}
     public Map<String,Object> block(Long actor,Long target,boolean value){social.user(actor);social.user(target);social.lockUser(Math.min(actor,target));if(actor.equals(target))throw error(HttpStatus.BAD_REQUEST,"Özünüzü bloklaya bilməzsiniz.");String key=actor+"-"+target;if(value){var b=new SocialBlock();b.setId(key);b.setOwnerId(actor);b.setTargetId(target);blocks.save(b);}else blocks.deleteById(key);return Map.of("blocked",value);}
 }

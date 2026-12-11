@@ -24,7 +24,7 @@ class SocialServiceTest {
     @Autowired SocialService service;
     @Autowired EntityManager em;
     User user;
-    @BeforeEach void setup(){user=User.builder().name("Aysel").userType("customer").password("not-public").identifyPhoto(new ArrayList<>(List.of("https://i.ibb.co/old.jpg","https://i.ibb.co/document.jpg"))).build();em.persist(user);}
+    @BeforeEach void setup(){if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())return;user=User.builder().name("Aysel").userType("customer").password("not-public").identifyPhoto(new ArrayList<>(List.of("https://i.ibb.co/old.jpg","https://i.ibb.co/document.jpg"))).build();em.persist(user);}
     SocialService.Send send(String text){return new SocialService.Send(UUID.randomUUID().toString(),text,null,null);}
     @Test void globalRetryIsOneMessageAndDoesNotUseLegacyChat(){
         var request=send("Salam");
@@ -55,5 +55,26 @@ class SocialServiceTest {
         assertThrows(ResponseStatusException.class,()->service.sendGlobal(user.getId(),new SocialService.Send("a","", "javascript:alert(1)",null)));
         assertThrows(ResponseStatusException.class,()->service.updatePhoto(user.getId(),"http://example.com/photo"));
         user.setIsDisable(true);assertThrows(ResponseStatusException.class,()->service.sendGlobal(user.getId(),send("Salam")));
+    }
+    @Test void globalUnreadCountsOnlyNewOtherUsersAndReadCursorNeverGoesBack(){
+        var other=User.builder().name("Other").build();em.persist(other);
+        service.sendGlobal(other.getId(),send("one"));service.sendGlobal(user.getId(),send("own"));service.sendGlobal(other.getId(),send("two"));
+        assertEquals(2L,service.globalUnread(user.getId()).get("unread"));
+        service.readGlobal(user.getId(),2);assertEquals(1L,service.globalUnread(user.getId()).get("unread"));
+        service.readGlobal(user.getId(),1);assertEquals(1L,service.globalUnread(user.getId()).get("unread"));
+        service.readGlobal(user.getId(),Long.MAX_VALUE);assertEquals(0L,service.globalUnread(user.getId()).get("unread"));
+    }
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Test @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void concurrentMessagesGetDistinctSequencesAndRetryKeepsOneRow()throws Exception{
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        Long actor=tx.execute(status->{var u=User.builder().name("Concurrent").build();em.persist(u);service.initialize();return u.getId();});
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);var start=new java.util.concurrent.CountDownLatch(2);
+        try{
+            var futures=new ArrayList<java.util.concurrent.Future<Map<String,Object>>>();
+            for(int i=0;i<2;i++){final String client="parallel-"+i;futures.add(pool.submit(()->tx.execute(status->{service.globalSpace();start.countDown();try{if(!start.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("No second worker");}catch(InterruptedException e){throw new RuntimeException(e);}return service.sendGlobal(actor,new SocialService.Send(client,"message",null,null));})));}
+            var a=futures.get(0).get(15,java.util.concurrent.TimeUnit.SECONDS);var b=futures.get(1).get(15,java.util.concurrent.TimeUnit.SECONDS);assertNotEquals(a.get("sequence"),b.get("sequence"));
+            assertEquals(a.get("id"),service.sendGlobal(actor,new SocialService.Send("parallel-0","message",null,null)).get("id"));
+        }finally{pool.shutdownNow();tx.executeWithoutResult(status->{em.createQuery("delete from SocialMessage where senderId=:actor").setParameter("actor",actor).executeUpdate();em.remove(em.find(User.class,actor));em.createQuery("update SocialSpace set sequence=0 where spaceKey='GLOBAL'").executeUpdate();});}
     }
 }

@@ -2,7 +2,7 @@
 
 Tarix — 11 dekabr 2026
 
-Vəziyyət — layihə istifadəçi təsdiqini gözləyir. Məhsul kodu dəyişdirilməyib.
+Vəziyyət — istifadəçi təsdiqləyib; yerli tətbiq və backend implementasiyası hazırlanıb, istehsal deploy-u ayrıca mərhələdir.
 
 ## Məqsəd
 

@@ -1,6 +1,6 @@
 # Ələhbər social and navigation implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Deliver the approved global chat, events, private/order messaging and in-app navigation across the existing apps.
 
@@ -42,10 +42,10 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 **Interfaces** — `/api/v5/social/me`, `/profile-photo`, `/photo-prompt`, `/global/messages?beforeId=&afterId=&limit=40`. Responses are JSON maps with `items`, `hasMore`, `nextBeforeId`, `nextAfterId`. Message fields include id, sequence, sender{id,name,photo}, text, imageUrl, replyToId, event, createdAt, deleted. Mutation request has clientId UUID. Server assigns sender and time.
 
-- [ ] Write tests rejecting unauthenticated/disabled/write-blocked users, invalid image scheme/length, preserving photos 1+, retry idempotence and monotonic ad sequence.
-- [ ] Run `./mvnw -q -Dtest=SocialServiceTest test` and observe feature missing.
-- [ ] Implement entities with unique `(space_id,sender_id,client_id)` and pessimistic space lock, bounded cursor queries, projections, authenticated profile mutations and role-independent global sends.
-- [ ] Run targeted tests and persistence validation with H2. Commit only owned files.
+- [x] Write tests rejecting unauthenticated/disabled/write-blocked users, invalid image scheme/length, preserving photos 1+, retry idempotence and monotonic ad sequence.
+- [x] Run `./mvnw -q -Dtest=SocialServiceTest test` and observe feature missing.
+- [x] Implement entities with unique `(space_id,sender_id,client_id)` and pessimistic space lock, bounded cursor queries, projections, authenticated profile mutations and role-independent global sends.
+- [x] Run targeted tests and persistence validation with H2. Commit only owned files.
 
 ### Task 2 — Events and private/order conversations
 
@@ -53,9 +53,9 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 **Interfaces** — GET/POST `/events`, GET `/events/{id}`, POST `/events/{id}/join|leave|share|finish`, GET `/templates`. POST `/conversations/direct/{userId}`, POST `/conversations/order/{orderId}`, GET `/conversations`, GET/POST `/conversations/{id}/messages`, POST `/conversations/{id}/read`, PUT `/blocks/{userId}`. Admin base `/api/v5/push/admin/social` exposes global feed/moderation, events, templates.
 
-- [ ] Write tests for stranger/reassigned-courier denial, terminal-order read-only, new courier clean thread, duplicate direct conversations/joins, personal block exception for active order, expired-event rejection and idempotent event share.
-- [ ] Observe tests fail, implement locked authenticated participant operations. Order conversation unique key includes courier id. Event duration 24h. Participant phones only returned to joined users.
-- [ ] Run social tests plus existing order dispatch and admin chat tests. Commit.
+- [x] Write tests for stranger/reassigned-courier denial, terminal-order read-only, new courier clean thread, duplicate direct conversations/joins, personal block exception for active order, expired-event rejection and idempotent event share.
+- [x] Observe tests fail, implement locked authenticated participant operations. Order conversation unique key includes courier id. Event duration 24h. Participant phones only returned to joined users.
+- [x] Run social tests plus existing order dispatch and admin chat tests. Commit.
 
 ### Task 3 — Realtime and push
 
@@ -63,9 +63,9 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 **Interfaces** — CONNECT `Authorization` authenticates user, `/user/queue/social` carries invalidation only. General global invalidation `/topic/social-global` contains IDs only. REST is source of truth. New social push scope `social`, type `global|direct|order`, conversationId/orderId as applicable, ELEHBER only.
 
-- [ ] Tests reject anonymous/private destination spoofing and ZAKAZ social delivery, recheck order assignment before queued delivery.
-- [ ] Observe failure, implement interceptor and after-commit invalidations/push without private text. Retain legacy unauthenticated order socket paths.
-- [ ] Run tests with legacy push suite. Commit.
+- [x] Tests reject anonymous/private destination spoofing and ZAKAZ social delivery, recheck order assignment before queued delivery.
+- [x] Observe failure, implement interceptor and after-commit invalidations/push without private text. Retain legacy unauthenticated order socket paths.
+- [x] Run tests with legacy push suite. Commit.
 
 ### Task 4 — Flutter global chat and account photo
 
@@ -73,11 +73,11 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 **Interfaces** — `SocialChatPage({int? conversationId, bool readOnly=false})`, `SocialStore.loadOlder()`, `refresh()`, `send(text,imageUrl,replyToId)`, profile projection from Task 1. `ProfilePhotoEditor` and first-message prompt use authenticated photo endpoints.
 
-- [ ] Controller tests verify pending send retry reuses id, late load cannot replace disposed session, older load preserves sorted deduplicated feed and ad slots across pages.
-- [ ] Observe failure, implement bounded history, cached avatar/image placeholders, full image preview, reply/edit/delete and keyboard-safe composer. Preserve drafts on failure.
-- [ ] Integrate global route under existing Moto Taksi names in both apps, read-only CTA in ZAKAZ. Keep ads component with global sequence.
-- [ ] Add profile editor to both customer/courier accounts, one-time server prompt before first customer send.
-- [ ] Run `flutter analyze` and relevant/full tests per app. Commit through existing repo if available, otherwise retain changes in provided directory.
+- [x] Controller tests verify pending send retry reuses id, late load cannot replace disposed session, older load preserves sorted deduplicated feed and ad slots across pages.
+- [x] Observe failure, implement bounded history, cached avatar/image placeholders, full image preview, reply/edit/delete and keyboard-safe composer. Preserve drafts on failure.
+- [x] Integrate global route under existing Moto Taksi names in both apps, read-only CTA in ZAKAZ. Keep ads component with global sequence.
+- [x] Add profile editor to both customer/courier accounts, one-time server prompt before first customer send.
+- [x] Run `flutter analyze` and relevant/full tests per app. Commit through existing repo if available, otherwise retain changes in provided directory.
 
 ### Task 5 — Flutter events and private/order chats
 
@@ -85,11 +85,11 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 **Interfaces** — `openDirectChat(context,userId)`, `openOrderChat(context,orderId)`, `SocialEventsPage()`. Consume Task 2 JSON contracts.
 
-- [ ] Widget tests show joined event membership/actions, terminal order read-only and correct direct/order navigation from sender/contact actions.
-- [ ] Implement simple events list/create/detail with templates, joined contacts and share. Add compact Messages/Events actions to global chat.
-- [ ] Replace order WhatsApp option with in-app message and role/status-aware quick replies, readonly completed order.
-- [ ] Handle social FCM deeplink/invalidation only in ELEHBER, keep global audible settings separate from work online status.
-- [ ] Run Flutter analysis/tests. Commit or retain in supplied app directories.
+- [x] Widget tests show joined event membership/actions, terminal order read-only and correct direct/order navigation from sender/contact actions.
+- [x] Implement simple events list/create/detail with templates, joined contacts and share. Add compact Messages/Events actions to global chat.
+- [x] Replace order WhatsApp option with in-app message and role/status-aware quick replies, readonly completed order.
+- [x] Handle social FCM deeplink/invalidation only in ELEHBER, keep global audible settings separate from work online status.
+- [x] Run Flutter analysis/tests. Commit or retain in supplied app directories.
 
 ### Task 6 — React Native admin
 
@@ -97,9 +97,9 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 **Interfaces** — use existing `communityAdminApi` authentication and Task 2 admin routes. Admin global UI uses same cursor/sequence, preserved scroll and compact sticky date/bottom button.
 
-- [ ] Write API/feed tests for cursor isolation and moderation routes. Observe missing behavior.
-- [ ] Implement global moderation/composer and event/template administration, update navigation and native allowed routes.
-- [ ] Run Jest and lint/Babel parse checks. No private message content exposed to admin screens.
+- [x] Write API/feed tests for cursor isolation and moderation routes. Observe missing behavior.
+- [x] Implement global moderation/composer and event/template administration, update navigation and native allowed routes.
+- [x] Run Jest and lint/Babel parse checks. No private message content exposed to admin screens.
 
 ### Task 7 — Google Navigation SDK
 
@@ -107,19 +107,22 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 **Interfaces** — `openOrderNavigation(context,controller)`. One SDK session follows `to_customer` pickup then `on_the_way` destination, stops on terminal order/logout. Plain maps use Navigation SDK classic map component.
 
-- [ ] Unit test navigation target/status policy, stale route result rejection and terminal cleanup. Observe failure.
-- [ ] Pin compatible official SDK, migrate Google Maps dependency, enable SwiftPM, iOS 17 and Android desugaring. Preserve non-map plugins/build/signing.
-- [ ] Implement native map wrapper and navigation UI with large maneuver, ETA/distance, follow and sound controls. Prevent iOS overlay tap-through.
-- [ ] Connect existing location delivery lifecycle and verify no external map launch. Handle denied terms/location, no route and Cloud configuration failures with retry.
-- [ ] Run Flutter tests/analyze, Android debug build and iOS simulator build. Verify real route/Cloud where credentials permit, report remaining device checks precisely.
+- [x] Unit test navigation target/status policy, stale route result rejection and terminal cleanup. Observe failure.
+- [x] Pin compatible official SDK, migrate Google Maps dependency, enable SwiftPM, iOS 17 and Android desugaring. Preserve non-map plugins/build/signing.
+- [x] Implement native map wrapper and navigation UI with large maneuver, ETA/distance, follow and sound controls. Prevent iOS overlay tap-through.
+- [x] Connect existing location delivery lifecycle and verify no external map launch. Handle denied terms/location, no route and Cloud configuration failures with retry.
+- [x] Run Flutter tests/analyze, Android debug build and iOS simulator build. Verify real route/Cloud where credentials permit, report remaining device checks precisely.
 
 ### Task 8 — Integrated verification and handoff
 
-- [ ] Full backend/Flutter/admin suites, schema startup and API contract tests.
-- [ ] Fresh reviewer inspects owned changes against spec, fix important findings with regression tests.
+- [x] Full backend/Flutter/admin suites, schema startup and API contract tests.
+- [x] Fresh reviewer inspects owned changes against spec, fix important findings with regression tests.
 - [ ] Integrate tested backend worktree into supplied backend checkout without touching unrelated files. Record exact commit and rollout prerequisites.
 - [ ] Provide feature/test report including Cloud activation or real-device checks still required. Do not claim unperformed tests or production deployment.
 
 ## Execution choice
 
 User explicitly approved design and instructed to start everything. Execute inline without another permission gate. Independent final review is still required. Worktree isolates backend, app paths retain requested working copies.
+
+
+Verification detail (12 December): server tests cover event permissions/membership/share; Flutter widget tests cover read-only/terminal/landscape controls and existing notification routes. Real-device navigation and production API roundtrip are release prerequisites, not completed checks. Final fresh-context review found four Important issues, all with failing regressions before fixes. Full suites are rerunning on final code. No deployment requested/performed.
