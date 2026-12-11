@@ -117,7 +117,7 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 
 - [x] Full backend/Flutter/admin suites, schema startup and API contract tests.
 - [x] Fresh reviewer inspects owned changes against spec, fix important findings with regression tests.
-- [ ] Integrate tested backend worktree into supplied backend checkout without touching unrelated files. Record exact commit and rollout prerequisites.
+- [x] Integrate tested backend worktree into supplied backend checkout without touching unrelated files. Record exact commit and rollout prerequisites.
 - [ ] Provide feature/test report including Cloud activation or real-device checks still required. Do not claim unperformed tests or production deployment.
 
 ## Execution choice
