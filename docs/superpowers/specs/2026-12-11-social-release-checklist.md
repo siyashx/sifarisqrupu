@@ -50,3 +50,18 @@ Qərarlar:
 5. Daha geniş köhnə profil/sənəd oxuma və əlaqəsiz iş API-lərinin tam giriş nəzarəti bu dəyişiklikdə yenidən qurulmadı. Şifrələr, identity dəyişiklikləri və yeni sosial giriş nöqtələri qorundu; köhnə API-lərdə ayrıca texniki borc qalır.
 6. Google Cloud və real cihaz davranışı yığımla təsdiqlənə bilməz. Cloud aktivlik/billing yoxlaması və həqiqi yol/arxa plan/səs sınağı buraxılışdan qabaq edilməlidir.
 7. Backendin sınaqdan keçmiş dəyişiklikləri istifadəçinin göstərdiyi yerli checkout-a inteqrasiya edilir. İstehsal deploy-u və server dəyişiklikləri bu işdə edilmir.
+
+## Təsdiqlənmiş yekun nəticələr
+
+12 dekabr 2026:
+
+- Backend worktree və əsas yerli checkout: 220 test, 0 uğursuz / 0 xəta.
+- Ələhbər: 166 test keçdi (tədbirə qoşul/ayrıl və əlaqə icazəsi widget sınağı daxil).
+- Zakaz Qrupu: 146 test keçdi.
+- Admin: 104 Node testi və 78 native sorğu yolu yoxlaması keçdi; yeni JS ekranları Babel ilə parse edildi.
+- Flutter analizində error yoxdur; mövcud xəbərdarlıq/info-lar qalır. Yeni xəritə uyğunlaşdırıcısında deprecated bitmap/zIndex uyğunluq istifadələri də info verir.
+- Ələhbər iOS simulator yığımı keçdi. Əvvəlki Android debug yığımı keçmişdi; son Ələhbər/Zakaz Android yığımları istifadəçinin göstərişi ilə dayandırıldı. Yeni release yığımı hazırlanmadı.
+- Müstəqil kod baxışının dörd mühüm tapıntısı uğursuz→uğurlu regression sınaqları ilə düzəldildi; təxirə salınmış xırda tapıntı yoxdur.
+- Canlı server deploy-u, Google Cloud aktivliyi, real cihaz naviqasiya/səs/arxa plan sınağı yerinə yetirilməyib.
+
+Əl ilə yoxlama addımları: [2026-12-12-social-manual-tests.md](2026-12-12-social-manual-tests.md).

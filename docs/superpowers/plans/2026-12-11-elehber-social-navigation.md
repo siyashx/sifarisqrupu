@@ -118,7 +118,7 @@ ZAKAZ copies read-only social presentation and API where useful, wraps Moto Taks
 - [x] Full backend/Flutter/admin suites, schema startup and API contract tests.
 - [x] Fresh reviewer inspects owned changes against spec, fix important findings with regression tests.
 - [x] Integrate tested backend worktree into supplied backend checkout without touching unrelated files. Record exact commit and rollout prerequisites.
-- [ ] Provide feature/test report including Cloud activation or real-device checks still required. Do not claim unperformed tests or production deployment.
+- [x] Provide feature/test report including Cloud activation or real-device checks still required. Do not claim unperformed tests or production deployment.
 
 ## Execution choice
 
@@ -126,3 +126,5 @@ User explicitly approved design and instructed to start everything. Execute inli
 
 
 Verification detail (12 December): server tests cover event permissions/membership/share; Flutter widget tests cover read-only/terminal/landscape controls and existing notification routes. Real-device navigation and production API roundtrip are release prerequisites, not completed checks. Final fresh-context review found four Important issues, all with failing regressions before fixes. Full suites are rerunning on final code. No deployment requested/performed.
+
+Final verification: backend220/220 in both worktree and merged supplied checkout, ELEHBER166/166, ZAKAZ146/146, admin104/104 plus native78/78. User explicitly requested stopping builds and will do manual testing; both ongoing Android builds cancelled, detailed manual checklist supplied. No production deployment or Cloud changes performed.
