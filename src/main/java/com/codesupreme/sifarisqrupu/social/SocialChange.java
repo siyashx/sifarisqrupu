@@ -1,0 +1,2 @@
+package com.codesupreme.sifarisqrupu.social;
+public record SocialChange(Long spaceId,Long messageId,String kind,Long actor,Long recipient,Long orderId) {}
