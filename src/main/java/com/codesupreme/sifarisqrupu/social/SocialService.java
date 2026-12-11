@@ -28,6 +28,11 @@ public class SocialService {
     final EntityManager em;
     final ApplicationEventPublisher events;
     public SocialService(SocialSpaceRepository spaces,SocialMessageRepository messages,SocialPreferenceRepository preferences,UserRepository users,SocialViews views,EntityManager em,ApplicationEventPublisher events){this.spaces=spaces;this.messages=messages;this.preferences=preferences;this.users=users;this.views=views;this.em=em;this.events=events;}
+    SocialSpaceRepository spaces(){return spaces;}
+    SocialMessageRepository messages(){return messages;}
+    UserRepository users(){return users;}
+    SocialViews views(){return views;}
+    ApplicationEventPublisher events(){return events;}
     @EventListener(ApplicationReadyEvent.class) public void initialize(){globalSpace();}
     SocialSpace globalSpace(){return spaces.findBySpaceKey("GLOBAL").orElseGet(()->{var s=new SocialSpace();s.setSpaceKey("GLOBAL");s.setKind("GLOBAL");s.setUpdatedAt(System.currentTimeMillis());return spaces.saveAndFlush(s);});}
     static ResponseStatusException error(HttpStatus code,String text){return new ResponseStatusException(code,text);}

@@ -9,7 +9,9 @@ import java.util.*;
 @Component
 public class SocialViews {
     private final UserRepository users;
-    public SocialViews(UserRepository users){this.users=users;}
+    private final SocialEventRepository events;
+    private final SocialMemberRepository members;
+    public SocialViews(UserRepository users,SocialEventRepository events,SocialMemberRepository members){this.users=users;this.events=events;this.members=members;}
     public Map<String,Object> profile(User user){
         String photo="";var photos=user.getIdentifyPhoto();
         if(photos!=null&&!photos.isEmpty())photo=Objects.toString(photos.get(0),"");
@@ -26,6 +28,9 @@ public class SocialViews {
     public List<Map<String,Object>> messages(List<SocialMessage> messages){
         var ids=messages.stream().filter(m->!m.isAdminSender()).map(SocialMessage::getSenderId).distinct().toList();
         var people=new HashMap<Long,User>();users.findAllById(ids).forEach(u->people.put(u.getId(),u));
-        return messages.stream().map(m->message(m,people)).toList();
+        var eventIds=messages.stream().filter(m->!m.isDeleted()&&m.getEventId()!=null).map(SocialMessage::getEventId).distinct().toList();
+        var counts=new HashMap<Long,Long>();var summaries=new HashMap<Long,Map<String,Object>>();
+        if(!eventIds.isEmpty()){members.counts(eventIds).forEach(row->counts.put((Long)row[0],(Long)row[1]));events.findAllById(eventIds).forEach(e->summaries.put(e.getId(),SocialEventService.summary(e,counts.getOrDefault(e.getId(),0L))));}
+        return messages.stream().map(m->{var out=message(m,people);if(!m.isDeleted()&&m.getEventId()!=null)out.put("event",summaries.get(m.getEventId()));return out;}).toList();
     }
 }

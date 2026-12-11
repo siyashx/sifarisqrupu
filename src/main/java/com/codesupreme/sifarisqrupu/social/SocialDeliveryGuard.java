@@ -1,0 +1,22 @@
+package com.codesupreme.sifarisqrupu.social;
+
+import com.codesupreme.sifarisqrupu.dao.order.OrderRepository;
+import com.codesupreme.sifarisqrupu.dao.user.UserRepository;
+import org.springframework.stereotype.Service;import org.springframework.transaction.annotation.Transactional;
+import java.util.*;
+
+@Service
+public class SocialDeliveryGuard {
+    private final SocialSpaceRepository spaces;private final SocialPreferenceRepository preferences;private final SocialBlockRepository blocks;private final OrderRepository orders;private final UserRepository users;
+    public SocialDeliveryGuard(SocialSpaceRepository spaces,SocialPreferenceRepository preferences,SocialBlockRepository blocks,OrderRepository orders,UserRepository users){this.spaces=spaces;this.preferences=preferences;this.blocks=blocks;this.orders=orders;this.users=users;}
+    @Transactional(readOnly=true) public boolean allows(Map<String,String> data,Long userId){
+        if(!users.findById(userId).map(u->!Boolean.TRUE.equals(u.getIsDisable())).orElse(false))return false;
+        try{
+            var s=spaces.findById(Long.valueOf(data.get("conversationId"))).orElse(null);if(s==null)return false;
+            if("GLOBAL".equals(s.getKind()))return !preferences.findById(userId).map(SocialPreference::isGlobalMuted).orElse(false);
+            if(!Objects.equals(userId,s.getUserA())&&!Objects.equals(userId,s.getUserB()))return false;
+            if("DIRECT".equals(s.getKind()))return !blocks.existsByOwnerIdAndTargetId(s.getUserA(),s.getUserB())&&!blocks.existsByOwnerIdAndTargetId(s.getUserB(),s.getUserA());
+            var o=orders.findById(s.getOrderId()).orElse(null);return o!=null&&!Boolean.TRUE.equals(o.getIsDisable())&&Objects.equals(o.getCustomerId(),s.getUserA())&&Objects.equals(o.getCourierId(),s.getUserB())&&Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""));
+        }catch(RuntimeException e){return false;}
+    }
+}

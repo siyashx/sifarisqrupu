@@ -1,0 +1,59 @@
+package com.codesupreme.sifarisqrupu.social;
+import com.codesupreme.sifarisqrupu.model.user.User;
+import com.codesupreme.sifarisqrupu.model.order.Order;
+import com.codesupreme.sifarisqrupu.dao.order.OrderRepository;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.autoconfigure.domain.EntityScan;
+import org.springframework.context.annotation.*;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@DataJpaTest(properties={"spring.jpa.hibernate.ddl-auto=create-drop","spring.jpa.show-sql=false","spring.datasource.driver-class-name=org.h2.Driver","spring.jpa.database-platform=org.hibernate.dialect.H2Dialect","spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect","spring.datasource.url=jdbc:h2:mem:socialconv;MODE=MySQL;DB_CLOSE_DELAY=-1;NON_KEYWORDS=USER"})
+@org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase(replace=org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase.Replace.NONE)
+@ContextConfiguration(classes=SocialConversationTest.Config.class)
+class SocialConversationTest {
+    @Configuration @EntityScan(basePackageClasses={SocialSpace.class,User.class,Order.class})
+    @EnableJpaRepositories(basePackageClasses={SocialSpaceRepository.class,com.codesupreme.sifarisqrupu.dao.user.UserRepository.class,OrderRepository.class})
+    @Import({SocialService.class,SocialViews.class,SocialConversationService.class,SocialEventService.class}) static class Config {}
+    @Autowired SocialConversationService conversations;@Autowired SocialService messages;@Autowired SocialEventService events;@Autowired EntityManager em;
+    User a,b,c;Order order;
+    User add(String name){var u=User.builder().name(name).phoneNumber("0501234567").password("private").build();em.persist(u);return u;}
+    @BeforeEach void setup(){a=add("A");b=add("B");c=add("C");order=Order.builder().customerId(a.getId()).courierId(b.getId()).status("to_customer").isDisable(false).build();em.persist(order);}
+    SocialService.Send send(String text){return new SocialService.Send(UUID.randomUUID().toString(),text,null,null);}
+    @Test void directIsUniqueAndStrangerCannotReadOrSend(){
+        long id=(Long)conversations.direct(a.getId(),b.getId()).get("id");assertEquals(id,conversations.direct(b.getId(),a.getId()).get("id"));
+        conversations.send(a.getId(),id,send("Private"));
+        assertThrows(ResponseStatusException.class,()->conversations.feed(c.getId(),id,null,null,40));
+        assertThrows(ResponseStatusException.class,()->conversations.send(c.getId(),id,send("Intruder")));
+        assertEquals(1,((List<?>)conversations.feed(b.getId(),id,null,null,40).get("items")).size());
+    }
+    @Test void reassignmentRevokesOldCourierAndNewCourierGetsCleanConversation(){
+        long oldId=(Long)conversations.order(a.getId(),order.getId()).get("id");conversations.send(b.getId(),oldId,send("old"));
+        order.setCourierId(c.getId());em.flush();
+        assertThrows(ResponseStatusException.class,()->conversations.feed(b.getId(),oldId,null,null,40));
+        long newId=(Long)conversations.order(c.getId(),order.getId()).get("id");assertNotEquals(oldId,newId);
+        assertTrue(((List<?>)conversations.feed(c.getId(),newId,null,null,40).get("items")).isEmpty());
+        assertEquals(true,conversations.feed(a.getId(),oldId,null,null,40).get("readOnly"));
+    }
+    @Test void personalBlockDoesNotPreventActiveOrderContactAndTerminalOrderIsReadonly(){
+        long direct=(Long)conversations.direct(a.getId(),b.getId()).get("id");conversations.block(a.getId(),b.getId(),true);
+        assertThrows(ResponseStatusException.class,()->conversations.send(b.getId(),direct,send("blocked")));
+        long active=(Long)conversations.order(a.getId(),order.getId()).get("id");assertNotNull(conversations.send(b.getId(),active,send("Yoldayam")).get("id"));
+        order.setStatus("completed");assertEquals(true,conversations.feed(a.getId(),active,null,null,40).get("readOnly"));
+        assertThrows(ResponseStatusException.class,()->conversations.send(b.getId(),active,send("closed")));
+    }
+    @Test void eventJoinAndShareAreIdempotentAndPhonesRequireMembership(){
+        var created=events.create(a.getId(),new SocialEventService.Create("Çay içirəm", "Bakı",System.currentTimeMillis()),false);long id=(Long)created.get("id");
+        var outsider=events.detail(c.getId(),id);assertFalse(outsider.toString().contains("0501234567"));
+        events.join(b.getId(),id);events.join(b.getId(),id);
+        assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));assertTrue(events.detail(b.getId(),id).toString().contains("0501234567"));
+        assertEquals(events.share(a.getId(),id,false).get("id"),events.share(a.getId(),id,false).get("id"));
+        events.finish(a.getId(),id,false);assertThrows(ResponseStatusException.class,()->events.join(c.getId(),id));
+    }
+}

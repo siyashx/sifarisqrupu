@@ -13,11 +13,15 @@ public class PushDeliveryPolicy {
     private final OrderRepository orders;
     private final UserRepository users;
     private final NotificationMutePreferenceService mutes;
+    private com.codesupreme.sifarisqrupu.social.SocialDeliveryGuard social;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setSocialDeliveryGuard(com.codesupreme.sifarisqrupu.social.SocialDeliveryGuard social){this.social=social;}
     public PushDeliveryPolicy(OrderRepository orders,UserRepository users,NotificationMutePreferenceService mutes) {
         this.orders=orders;this.users=users;this.mutes=mutes;
     }
     @Transactional(readOnly=true)
     public boolean allows(Map<String,String> data,Long userId,String app) {
+        if("social".equals(data.get("scope")))return "ELEHBER".equals(app)&&social!=null&&social.allows(data,userId);
         // These preferences belong to incoming work, never to lotteries,
         // the marketplace, personal order updates, or stop controls.
         if(isWorkAlert(data)) {
@@ -41,6 +45,7 @@ public class PushDeliveryPolicy {
     /** Checked both when queueing and immediately before APNs/FCM delivery. */
     public static boolean allowsDevice(Map<String,String> data, PushDevice device) {
         String app=device.getAppCode();
+        if("social".equals(data.get("scope")))return "ELEHBER".equals(app);
         if (!"ELEHBER".equals(app) && !"ZAKAZ".equals(app)) return true;
         boolean group="group".equals(data.get("channel")) || "group".equals(data.get("scope")) || "0".equals(data.get("groupId"));
         // Sushi/OrderGroup has never been part of Elehber's push audience.
