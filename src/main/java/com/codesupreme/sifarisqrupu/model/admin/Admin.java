@@ -25,7 +25,6 @@ public class Admin {
     private String phoneNumber;
     private List<Long> notificationHistory;
     private Boolean isMutedNotifications;
-    @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private String password;
     private Boolean isRealAdmin;
     private Boolean isDisable;

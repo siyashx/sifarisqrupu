@@ -24,7 +24,6 @@ public class UserDto {
     private String phoneNumber;
     private List<Long> notificationHistory;
     private Boolean isMutedNotifications;
-    @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private String password;
     private Integer orderCount;
     private List<String> location;

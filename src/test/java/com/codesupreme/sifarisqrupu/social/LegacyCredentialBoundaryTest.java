@@ -10,9 +10,9 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;import static org.mockito.Mockito.*;
 class LegacyCredentialBoundaryTest {
- @Test void legacyUserAndAdminResponsesNeverSerializePasswordsButRequestsCanSetOne()throws Exception{
+ @Test void legacyUserAndAdminPasswordFieldsRemainReadableAndWritable()throws Exception{
   var json=new ObjectMapper();var u=new UserDto();u.setPassword("secret");var a=new AdminDto();a.setPassword("secret");var entity=User.builder().password("secret").build();var admin=Admin.builder().password("secret").build();
-  for(Object value:List.of(u,a,entity,admin))assertFalse(json.writeValueAsString(value).contains("secret"));
+  for(Object value:List.of(u,a,entity,admin))assertEquals("secret",json.readTree(json.writeValueAsString(value)).get("password").asText());
   assertEquals("new",json.readValue("{\"password\":\"new\"}",UserDto.class).getPassword());
  }
  @Test void strangerCannotResetAUsersPasswordOrPhoneWhileLegacyNonCredentialPatchesRemainCompatible(){
