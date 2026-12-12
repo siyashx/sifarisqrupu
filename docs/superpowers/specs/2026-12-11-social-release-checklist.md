@@ -1,5 +1,7 @@
 # Ələhbər sosial bölmələri — buraxılış qeydi
 
+12 dekabr uyğunluq düzəlişi: istifadəçinin tapşırığı ilə legacy UserController və AdminController 8b395eb vəziyyətinə tam qaytarılıb; password JSON sahələri də əvvəlki kimidir. Köhnə adminin sorğu sıfırlaması, profil/şifrə/telefon/rol redaktəsi, bloklama, yaratma və silmə əməliyyatları yeni auth başlığı tələb etmir. Aşağıdakı ilkin şifrə gizlətmə və legacy auth sərtləşdirmə qeydləri tarixi implementasiyanı təsvir edir, hazırkı legacy davranışa aid deyil. Yeni social API-lərin ayrıca autentifikasiyası saxlanılıb.
+
 ## Hazır davranış
 
 - Moto Taksi Çat ayrıca sosial mesaj bazası və socket kanalı istifadə edir. Köhnə sifariş axınına mesaj yazmır.

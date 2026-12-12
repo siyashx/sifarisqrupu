@@ -14,11 +14,9 @@ import java.util.List;
 public class AdminController {
 
     private final AdminServiceImpl adminServiceImpl;
-    private final com.codesupreme.sifarisqrupu.push.AdminPushAuth auth;
 
-    public AdminController(AdminServiceImpl adminServiceImpl,com.codesupreme.sifarisqrupu.push.AdminPushAuth auth) {
+    public AdminController(AdminServiceImpl adminServiceImpl) {
         this.adminServiceImpl = adminServiceImpl;
-        this.auth=auth;
     }
 
     // List
@@ -42,8 +40,7 @@ public class AdminController {
     @PutMapping("/{adminId}")
     public ResponseEntity<?> updateAdmin(
             @PathVariable("adminId") Long id,
-            @RequestBody AdminDto adminDto,@RequestHeader(value="Authorization",required=false)String key) {
-        auth.requireAdmin(key);
+            @RequestBody AdminDto adminDto) {
         AdminDto updatedAdmin = adminServiceImpl.updateAdmin(id, adminDto);
         if (updatedAdmin != null) {
             return ResponseEntity.ok(updatedAdmin);
@@ -53,9 +50,7 @@ public class AdminController {
 
     // Create
     @PostMapping
-    public ResponseEntity<?> createAdmin(@RequestBody AdminDto adminDto,@RequestHeader(value="Authorization",required=false)String key) {
-        auth.requireAdmin(key);
-        adminDto.setId(null);
+    public ResponseEntity<?> createAdmin(@RequestBody AdminDto adminDto) {
         return adminServiceImpl.createAdmin(adminDto);
     }
 }

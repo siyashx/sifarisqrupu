@@ -17,11 +17,9 @@ public class UserController {
 
     private final UserServiceImpl userServiceImpl;
     private final UserRepository userRepository;
-    private final com.codesupreme.sifarisqrupu.social.UserCredentialGuard credentialGuard;
 
-    public UserController(UserRepository userRepository, UserServiceImpl userServiceImpl,com.codesupreme.sifarisqrupu.social.UserCredentialGuard credentialGuard) {
+    public UserController(UserRepository userRepository, UserServiceImpl userServiceImpl) {
         this.userServiceImpl = userServiceImpl;
-        this.credentialGuard=credentialGuard;
         this.userRepository = userRepository;
     }
 
@@ -46,10 +44,8 @@ public class UserController {
     @PutMapping("/{userId}")
     public ResponseEntity<?> updateUser(
             @PathVariable("userId") Long id,
-            @RequestBody UserDto userDto,
-            @RequestHeader(value="Authorization",required=false)String authorization
+            @RequestBody UserDto userDto
     ) {
-        credentialGuard.update(authorization,id,userDto);
         UserDto updatedUser = userServiceImpl.updateUser(id, userDto);
         if (updatedUser != null) {
             return ResponseEntity.ok(updatedUser);
@@ -72,8 +68,7 @@ public class UserController {
 
     // Delete
     @DeleteMapping("/{userId}")
-    public ResponseEntity<?> deleteUserById(@PathVariable("userId") Long userId,@RequestHeader(value="Authorization",required=false)String authorization) {
-        credentialGuard.ownerOrAdmin(authorization,userId);
+    public ResponseEntity<?> deleteUserById(@PathVariable("userId") Long userId) {
         userServiceImpl.deleteUserById(userId);
         return ResponseEntity.ok().build();
     }
@@ -81,7 +76,6 @@ public class UserController {
     // Create
     @PostMapping
     public ResponseEntity<UserDto> createUser(@RequestBody UserDto userDto) {
-        if(userDto.getId()!=null)throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,"New account cannot specify an existing id");
         return userServiceImpl.createUser(userDto);
     }
 }
