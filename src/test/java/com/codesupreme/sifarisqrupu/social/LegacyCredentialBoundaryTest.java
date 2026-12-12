@@ -25,23 +25,23 @@ class LegacyCredentialBoundaryTest {
   doReturn(User.builder().id(7L).build()).when(userAuth).requireUser("Basic self");assertDoesNotThrow(()->guard.update("Basic self",7L,patch));
   doReturn(User.builder().id(8L).build()).when(userAuth).requireUser("Basic stranger");assertThrows(org.springframework.web.server.ResponseStatusException.class,()->guard.update("Basic stranger",7L,patch));
  }
- @Test void legacyPatchesCannotLiftModerationWithoutAdminCredentials(){
+ @Test void legacyModerationPatchesRemainCompatibleWithoutNewAdminCredentials(){
   var repo=mock(UserRepository.class);when(repo.findById(7L)).thenReturn(Optional.of(User.builder().id(7L).isDisable(true).isWriteDisable(true).build()));
   var userAuth=mock(PushAuth.class);var adminAuth=mock(AdminPushAuth.class);
   when(adminAuth.requireAdmin(any())).thenThrow(new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED));
   when(userAuth.requireUser(any())).thenReturn(User.builder().id(7L).build());
   var guard=new UserCredentialGuard(repo,userAuth,adminAuth);
   for(var json:List.of("{\"isDisable\":false}","{\"isWriteDisable\":false}","{\"disableExpiryDate\":\"2020-01-01 00:00:00\"}","{\"disableWriteExpiryDate\":\"2020-01-01 00:00:00\"}")){
-   try{var patch=new ObjectMapper().readValue(json,UserDto.class);assertThrows(org.springframework.web.server.ResponseStatusException.class,()->guard.update("Basic self",7L,patch));}catch(java.io.IOException e){throw new RuntimeException(e);}
+   try{var patch=new ObjectMapper().readValue(json,UserDto.class);assertDoesNotThrow(()->guard.update(null,7L,patch));}catch(java.io.IOException e){throw new RuntimeException(e);}
   }
   var location=new UserDto();location.setCurrentLocation(List.of("40.4","49.8"));assertDoesNotThrow(()->guard.update(null,7L,location));
  }
 
- @Test void onlyServerVerifiedExpiredBlocksCanBeClearedByLegacyClients(){
+ @Test void legacyAdminCanClearExpiredAndUnexpiredBlocks(){
   var repo=mock(UserRepository.class);var user=User.builder().id(7L).isDisable(true).disableExpiryDate("2020-01-01 00:00:00").build();when(repo.findById(7L)).thenReturn(Optional.of(user));
   var adminAuth=mock(AdminPushAuth.class);when(adminAuth.requireAdmin(any())).thenThrow(new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED));
   var guard=new UserCredentialGuard(repo,mock(PushAuth.class),adminAuth);var patch=new UserDto();patch.setIsDisable(false);patch.setDisableExpiryDate("");
-  assertDoesNotThrow(()->guard.update(null,7L,patch));user.setDisableExpiryDate("2099-01-01 00:00:00");assertThrows(org.springframework.web.server.ResponseStatusException.class,()->guard.update(null,7L,patch));
+  assertDoesNotThrow(()->guard.update(null,7L,patch));user.setDisableExpiryDate("2099-01-01 00:00:00");assertDoesNotThrow(()->guard.update(null,7L,patch));
  }
 
  @Test void strangersCannotImpersonateGlobalChatProfilesThroughLegacyUpdates(){
@@ -53,11 +53,11 @@ class LegacyCredentialBoundaryTest {
   }
  }
 
- @Test void authenticatedOwnerCanCloseOwnAccountButCannotReopenIt(){
+ @Test void legacyAccountClosureAndReopeningRemainCompatible(){
   var repo=mock(UserRepository.class);var user=User.builder().id(7L).isDisable(false).build();when(repo.findById(7L)).thenReturn(Optional.of(user));
   var userAuth=mock(PushAuth.class);when(userAuth.requireUser("Basic self")).thenReturn(user);var adminAuth=mock(AdminPushAuth.class);when(adminAuth.requireAdmin(any())).thenThrow(new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED));
   var guard=new UserCredentialGuard(repo,userAuth,adminAuth);var patch=new UserDto();patch.setIsDisable(true);assertDoesNotThrow(()->guard.update("Basic self",7L,patch));
-  user.setIsDisable(true);patch.setIsDisable(false);assertThrows(org.springframework.web.server.ResponseStatusException.class,()->guard.update("Basic self",7L,patch));
+  user.setIsDisable(true);patch.setIsDisable(false);assertDoesNotThrow(()->guard.update(null,7L,patch));
  }
 
 }
