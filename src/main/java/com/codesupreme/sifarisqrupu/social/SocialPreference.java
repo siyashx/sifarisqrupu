@@ -7,5 +7,7 @@ public class SocialPreference {
     @Id private Long userId;
     private boolean photoPromptHandled;
     private boolean globalMuted=true;
+    @Column(nullable=false,columnDefinition="boolean default false")
+    private boolean privateMuted;
     private long globalReadSequence;
 }

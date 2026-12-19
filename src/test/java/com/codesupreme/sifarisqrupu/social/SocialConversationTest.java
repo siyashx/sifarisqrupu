@@ -118,4 +118,28 @@ class SocialConversationTest {
         var legacy=conversations.people(a.getId(),"Sort ",same.getId(),1);
         assertEquals(bob.getId(),((List<Map<String,Object>>)legacy.get("items")).get(0).get("id"));
     }
+    @Test void privateMutePersistsAndDoesNotAffectGlobalNotificationsOrUnread(){
+        long id=(Long)conversations.direct(a.getId(),b.getId()).get("id");
+        var message=conversations.send(a.getId(),id,send("Private"));
+        var data=Map.of("scope","social","conversationId",""+id,"messageSequence",message.get("sequence").toString(),"messageId",message.get("id").toString());
+        assertEquals(false,messages.me(b.getId()).get("privateMuted"));assertTrue(delivery.allows(data,b.getId()));
+        messages.mute(b.getId(),false);var global=messages.sendGlobal(a.getId(),send("Global"));
+        var globalData=Map.of("scope","social","conversationId",global.get("conversationId").toString(),"messageSequence",global.get("sequence").toString());
+        messages.mutePrivate(b.getId(),true);em.flush();em.clear();
+        assertEquals(true,messages.me(b.getId()).get("privateMuted"));assertFalse(delivery.allows(data,b.getId()));
+        assertTrue(delivery.allows(globalData,b.getId()));assertEquals(1L,conversations.unread(b.getId()).get("unread"));
+        assertEquals(true,conversations.unread(b.getId()).get("privateMuted"));
+        var orderRoom=conversations.order(a.getId(),order.getId());
+        var orderMessage=conversations.send(a.getId(),(Long)orderRoom.get("id"),send("Order chat"));
+        var orderData=Map.of("scope","social","conversationId",orderRoom.get("id").toString(),"messageSequence",orderMessage.get("sequence").toString());
+        assertFalse(delivery.allows(orderData,b.getId()));
+        messages.mutePrivate(b.getId(),false);assertTrue(delivery.allows(data,b.getId()));assertTrue(delivery.allows(orderData,b.getId()));
+        messages.mute(b.getId(),true);assertFalse(delivery.allows(globalData,b.getId()));assertTrue(delivery.allows(data,b.getId()));
+    }
+    @Test void deletedMessagesAreRejectedEvenIfPreviewWasAlreadyQueued(){
+        var message=messages.sendGlobal(a.getId(),send("Delete before delivery"));messages.mute(b.getId(),false);
+        var data=Map.of("scope","social","conversationId",message.get("conversationId").toString(),"messageSequence",message.get("sequence").toString(),"messageId",message.get("id").toString());
+        assertTrue(delivery.allows(data,b.getId()));messages.deleteGlobal(a.getId(),(Long)message.get("id"),false);
+        assertFalse(delivery.allows(data,b.getId()));
+    }
 }

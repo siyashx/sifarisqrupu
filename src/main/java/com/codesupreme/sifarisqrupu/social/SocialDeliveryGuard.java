@@ -8,13 +8,19 @@ import java.util.*;
 @Service
 public class SocialDeliveryGuard {
     private final SocialSpaceRepository spaces;private final SocialPreferenceRepository preferences;private final SocialBlockRepository blocks;private final OrderRepository orders;private final UserRepository users;private final SocialReadRepository reads;
-    public SocialDeliveryGuard(SocialSpaceRepository spaces,SocialPreferenceRepository preferences,SocialBlockRepository blocks,OrderRepository orders,UserRepository users,SocialReadRepository reads){this.spaces=spaces;this.preferences=preferences;this.blocks=blocks;this.orders=orders;this.users=users;this.reads=reads;}
+    private final SocialMessageRepository messages;
+    public SocialDeliveryGuard(SocialSpaceRepository spaces,SocialPreferenceRepository preferences,SocialBlockRepository blocks,OrderRepository orders,UserRepository users,SocialReadRepository reads,SocialMessageRepository messages){this.spaces=spaces;this.preferences=preferences;this.blocks=blocks;this.orders=orders;this.users=users;this.reads=reads;this.messages=messages;}
     @Transactional(readOnly=true) public boolean allows(Map<String,String> data,Long userId){
         if(!users.findById(userId).map(u->!Boolean.TRUE.equals(u.getIsDisable())).orElse(false))return false;
         try{
             var s=spaces.findById(Long.valueOf(data.get("conversationId"))).orElse(null);if(s==null)return false;
             long sequence=Long.parseLong(data.getOrDefault("messageSequence","0"));if(sequence<=0)return false;
+            if(data.containsKey("messageId")){
+                var message=messages.findById(Long.valueOf(data.get("messageId"))).orElse(null);
+                if(message==null||message.isDeleted()||!Objects.equals(message.getSpaceId(),s.getId())||message.getSequence()!=sequence)return false;
+            }
             if("GLOBAL".equals(s.getKind()))return preferences.findById(userId).map(p->!p.isGlobalMuted()&&p.getGlobalReadSequence()<sequence).orElse(false);
+            if(preferences.findById(userId).map(SocialPreference::isPrivateMuted).orElse(false))return false;
             if(reads.findBySpaceIdAndUserId(s.getId(),userId).map(SocialRead::getSequence).orElse(0L)>=sequence)return false;
             if(!Objects.equals(userId,s.getUserA())&&!Objects.equals(userId,s.getUserB()))return false;
             if("DIRECT".equals(s.getKind()))return !blocks.existsByOwnerIdAndTargetId(s.getUserA(),s.getUserB())&&!blocks.existsByOwnerIdAndTargetId(s.getUserB(),s.getUserA());
