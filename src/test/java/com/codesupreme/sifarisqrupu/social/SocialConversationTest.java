@@ -69,7 +69,7 @@ class SocialConversationTest {
         assertFalse(delivery.allows(data,b.getId()));messages.mute(b.getId(),false);assertTrue(delivery.allows(data,b.getId()));messages.readGlobal(b.getId(),1);assertFalse(delivery.allows(data,b.getId()));
     }
     @Test void inboxPagesAllConversationsWithBoundedBatchQueries(){
-        for(int i=0;i<65;i++)conversations.direct(a.getId(),add("Peer "+i).getId());
+        for(int i=0;i<65;i++){var peer=add("Peer "+i);long id=(Long)conversations.direct(a.getId(),peer.getId()).get("id");conversations.send(peer.getId(),id,send("Salam"));}
         em.flush();em.clear();var stats=em.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();stats.setStatisticsEnabled(true);stats.clear();
         var first=conversations.list(a.getId(),null,null);assertEquals(60,((List<?>)first.get("items")).size());assertEquals(true,first.get("hasMore"));assertTrue(stats.getQueryExecutionCount()<=9,"Inbox must batch profiles, reads, last messages and counts");
         var next=conversations.list(a.getId(),(Long)first.get("nextBeforeUpdatedAt"),(Long)first.get("nextBeforeId"));assertEquals(5,((List<?>)next.get("items")).size());assertEquals(false,next.get("hasMore"));
@@ -80,7 +80,8 @@ class SocialConversationTest {
         var result=conversations.people(a.getId(),"",null,1);
         var first=(List<Map<String,Object>>)result.get("items");assertEquals(1,first.size());
         assertEquals(c.getId(),first.get(0).get("id"));
-        assertEquals(Set.of("id","name","photo"),first.get(0).keySet());
+        assertEquals(Set.of("id","name","photo","avatarPath","phoneMasked"),first.get(0).keySet());
+        assertEquals("0501*****67",first.get(0).get("phoneMasked"));
         assertFalse(result.toString().contains("0501234567"));
         assertTrue(((List<?>)conversations.people(a.getId(),"Hidden",null,40).get("items")).isEmpty());
     }
@@ -141,5 +142,33 @@ class SocialConversationTest {
         var data=Map.of("scope","social","conversationId",message.get("conversationId").toString(),"messageSequence",message.get("sequence").toString(),"messageId",message.get("id").toString());
         assertTrue(delivery.allows(data,b.getId()));messages.deleteGlobal(a.getId(),(Long)message.get("id"),false);
         assertFalse(delivery.allows(data,b.getId()));
+    }
+    @Test void openingDirectConversationDoesNotAddItToEitherInboxUntilFirstMessage(){
+        long id=(Long)conversations.direct(a.getId(),b.getId()).get("id");
+        assertTrue(((List<?>)conversations.list(a.getId()).get("items")).isEmpty());
+        assertTrue(((List<?>)conversations.list(b.getId()).get("items")).isEmpty());
+        conversations.send(b.getId(),id,send("İlk mesaj"));
+        assertEquals(1,((List<?>)conversations.list(a.getId()).get("items")).size());
+        assertEquals(1,((List<?>)conversations.list(b.getId()).get("items")).size());
+    }
+    @Test void phoneIsMaskedForDirectoryAndIsNeverUsedAsSearchField(){
+        b.setPhoneNumber("+994 (55) 616-55-35");em.flush();
+        var rows=(List<Map<String,Object>>)conversations.people(a.getId(),"B",null,40).get("items");
+        assertEquals(1,rows.size());assertEquals("0556*****35",rows.get(0).get("phoneMasked"));
+        assertFalse(rows.toString().contains("616-55"));assertFalse(rows.get(0).containsKey("phone"));assertFalse(rows.get(0).containsKey("phoneNumber"));
+        for(String phone:List.of("+994556165535","0556165535","556165535","0556","35"))
+            assertTrue(((List<?>)conversations.people(a.getId(),phone,null,40).get("items")).isEmpty());
+        assertEquals("0556*****35",SocialViews.maskedPhone("0556165535"));
+        assertEquals("0556*****35",SocialViews.maskedPhone("00994556165535"));
+        assertEquals("0556*****35",SocialViews.maskedPhone("556165535"));
+        assertEquals("",SocialViews.maskedPhone(null));assertEquals("",SocialViews.maskedPhone("123"));
+    }
+    @Test void avatarSourceChecksAccountAndBlocksBeforeImageAccess(){
+        b.setIdentifyPhoto(List.of("https://i.ibb.co/example/profile.jpg"));em.flush();
+        assertEquals("https://i.ibb.co/example/profile.jpg",conversations.avatarSource(a.getId(),b.getId()));
+        conversations.block(a.getId(),b.getId(),true);
+        assertThrows(ResponseStatusException.class,()->conversations.avatarSource(a.getId(),b.getId()));
+        b.setIsDisable(true);
+        assertThrows(ResponseStatusException.class,()->conversations.avatarSource(c.getId(),b.getId()));
     }
 }

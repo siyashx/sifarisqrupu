@@ -30,9 +30,15 @@ public class SocialConversationService {
         String cursorName=afterName==null&&after!=null&&after>0?social.users().findById(after).map(u->Objects.toString(u.getName(),"")).orElse(""):Objects.toString(afterName,"");
         var rows=social.spaces().socialPeople(actor,after==null?0L:after,cursorName,pattern,PageRequest.of(0,limit+1));
         boolean more=rows.size()>limit;var page=rows.subList(0,Math.min(limit,rows.size()));
-        var out=new LinkedHashMap<String,Object>();out.put("items",page.stream().map(social.views()::profile).toList());
+        var out=new LinkedHashMap<String,Object>();out.put("items",page.stream().map(social.views()::directoryProfile).toList());
         out.put("hasMore",more);out.put("nextAfterId",page.isEmpty()?null:page.get(page.size()-1).getId());
         out.put("nextAfterName",page.isEmpty()?null:Objects.toString(page.get(page.size()-1).getName(),""));return out;
+    }
+    @Transactional(readOnly=true)
+    public String avatarSource(Long actor,Long target){
+        social.user(actor);var user=social.user(target);
+        if(blocks.existsByOwnerIdAndTargetId(actor,target)||blocks.existsByOwnerIdAndTargetId(target,actor))throw error(HttpStatus.NOT_FOUND,"İstifadəçi tapılmadı.");
+        return Objects.toString(social.views().profile(user).get("photo"),"");
     }
     @Transactional(readOnly=true)
     public Map<String,Object> unread(Long actor){
@@ -48,7 +54,7 @@ public class SocialConversationService {
     }if(writing){social.writable(actor);if(readOnly(s))throw error(HttpStatus.CONFLICT,"Bu söhbət yalnız oxumaq üçündür.");}return s;}
     boolean blocked(SocialSpace s){return "DIRECT".equals(s.getKind())&&(blocks.existsByOwnerIdAndTargetId(s.getUserA(),s.getUserB())||blocks.existsByOwnerIdAndTargetId(s.getUserB(),s.getUserA()));}
     boolean readOnly(SocialSpace s){if("DIRECT".equals(s.getKind()))return blocked(s);var o=orders.findById(s.getOrderId()).orElse(null);return o==null||Boolean.TRUE.equals(o.getIsDisable())||!Objects.equals(s.getCourierId(),o.getCourierId())||!Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""));}
-    Map<String,Object> describe(Long actor,SocialSpace s){var out=new LinkedHashMap<String,Object>();Long other=Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA();var u=social.users().findById(other).orElse(null);out.put("id",s.getId());out.put("kind",s.getKind());out.put("orderId",s.getOrderId());out.put("peer",u==null?Map.of("id",other,"name","İstifadəçi","photo",""):social.views().profile(u));out.put("readOnly",readOnly(s));out.put("blockedByMe",blocks.existsByOwnerIdAndTargetId(actor,other));out.put("peerReadSequence",reads.findBySpaceIdAndUserId(s.getId(),other).map(SocialRead::getSequence).orElse(0L));return out;}
+    Map<String,Object> describe(Long actor,SocialSpace s){var out=new LinkedHashMap<String,Object>();Long other=Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA();var u=social.users().findById(other).orElse(null);out.put("id",s.getId());out.put("kind",s.getKind());out.put("orderId",s.getOrderId());out.put("peer",u==null?Map.of("id",other,"name","İstifadəçi","photo",""):social.views().avatarProfile(u));out.put("readOnly",readOnly(s));out.put("blockedByMe",blocks.existsByOwnerIdAndTargetId(actor,other));out.put("peerReadSequence",reads.findBySpaceIdAndUserId(s.getId(),other).map(SocialRead::getSequence).orElse(0L));return out;}
     public Map<String,Object> feed(Long actor,Long id,Long before,Long after,int limit){var s=require(actor,id,false);var out=new LinkedHashMap<>(social.feed(s,before,after,limit));out.putAll(describe(actor,s));return out;}
     public Map<String,Object> send(Long actor,Long id,SocialService.Send request){var s=require(actor,id,true);if("ORDER".equals(s.getKind())){var locked=orders.findByIdForUpdate(s.getOrderId()).orElseThrow();social.refreshOrder(locked);s=require(actor,id,true);}else social.lockUser(Math.min(s.getUserA(),s.getUserB()));s=require(actor,id,true);return social.save(s,actor,false,request,null);}
     public Map<String,Object> list(Long actor){return list(actor,null,null);}
@@ -77,7 +83,7 @@ public class SocialConversationService {
             if(isOrder&&(o==null||!Objects.equals(o.getCustomerId(),s.getUserA())||Objects.equals(actor,s.getUserB())&&!Objects.equals(o.getCourierId(),actor)))continue;
             boolean readOnly=isOrder?(Boolean.TRUE.equals(o.getIsDisable())||!Objects.equals(s.getCourierId(),o.getCourierId())||!Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""))):blocked.contains(peer);
             var row=new LinkedHashMap<String,Object>();row.put("id",s.getId());row.put("kind",s.getKind());row.put("orderId",s.getOrderId());row.put("updatedAt",s.getUpdatedAt());
-            row.put("peer",people.containsKey(peer)?social.views().profile(people.get(peer)):Map.of("id",peer,"name","İstifadəçi","photo",""));
+            row.put("peer",people.containsKey(peer)?social.views().avatarProfile(people.get(peer)):Map.of("id",peer,"name","İstifadəçi","photo",""));
             row.put("readOnly",readOnly);row.put("blockedByMe",byMe.contains(peer));row.put("peerReadSequence",peerRead.getOrDefault(s.getId(),0L));
             row.put("lastMessage",latest.containsKey(s.getId())?social.views().message(latest.get(s.getId()),people):null);row.put("unread",unread.getOrDefault(s.getId(),0L));out.add(row);
         }

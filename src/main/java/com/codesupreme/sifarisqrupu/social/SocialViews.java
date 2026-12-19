@@ -17,6 +17,23 @@ public class SocialViews {
         if(photos!=null&&!photos.isEmpty())photo=Objects.toString(photos.get(0),"");
         return Map.of("id",user.getId(),"name",Objects.toString(user.getName(),"İstifadəçi"),"photo",photo);
     }
+    public Map<String,Object> directoryProfile(User user){
+        var out=new LinkedHashMap<>(avatarProfile(user));
+        out.put("phoneMasked",maskedPhone(user.getPhoneNumber()));
+        return out;
+    }
+    public Map<String,Object> avatarProfile(User user){
+        var out=new LinkedHashMap<>(profile(user));
+        out.put("avatarPath",SocialAvatarService.path(user.getId(),Objects.toString(out.get("photo"),"")));return out;
+    }
+    static String maskedPhone(String value){
+        String digits=Objects.toString(value,"").replaceAll("[^0-9]","");
+        if(digits.startsWith("00"))digits=digits.substring(2);
+        if(digits.length()==12&&digits.startsWith("994"))digits="0"+digits.substring(3);
+        else if(digits.length()==9)digits="0"+digits;
+        if(digits.length()!=10||!digits.startsWith("0"))return "";
+        return digits.substring(0,4)+"*****"+digits.substring(digits.length()-2);
+    }
     public Map<String,Object> message(SocialMessage m,Map<Long,User> people){
         var out=new LinkedHashMap<String,Object>();
         out.put("id",m.getId());out.put("sequence",m.getSequence());out.put("conversationId",m.getSpaceId());

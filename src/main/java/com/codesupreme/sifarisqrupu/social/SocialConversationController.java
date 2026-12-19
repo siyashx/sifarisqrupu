@@ -2,9 +2,13 @@ package com.codesupreme.sifarisqrupu.social;
 import com.codesupreme.sifarisqrupu.push.PushAuth;import org.springframework.web.bind.annotation.*;import java.util.*;
 @RestController @RequestMapping("/api/v5/social")
 public class SocialConversationController {
-    private final PushAuth auth;private final SocialConversationService service;
-    public SocialConversationController(PushAuth auth,SocialConversationService service){this.auth=auth;this.service=service;}
+    private final PushAuth auth;private final SocialConversationService service;private final SocialAvatarService avatars;
+    public SocialConversationController(PushAuth auth,SocialConversationService service,SocialAvatarService avatars){this.auth=auth;this.service=service;this.avatars=avatars;}
     @GetMapping("/people")public Map<String,Object> people(@RequestHeader("Authorization")String key,@RequestParam(defaultValue="")String q,@RequestParam(required=false)Long afterId,@RequestParam(required=false)String afterName,@RequestParam(defaultValue="40")int limit){return service.people(auth.requireUser(key).getId(),q,afterId,afterName,limit);}
+    @GetMapping("/people/{userId}/avatar")public org.springframework.http.ResponseEntity<byte[]> avatar(@RequestHeader("Authorization")String key,@PathVariable Long userId){
+        String url=service.avatarSource(auth.requireUser(key).getId(),userId);
+        return org.springframework.http.ResponseEntity.ok().contentType(org.springframework.http.MediaType.IMAGE_JPEG).cacheControl(org.springframework.http.CacheControl.maxAge(java.time.Duration.ofDays(1)).cachePrivate()).body(avatars.jpeg(url));
+    }
     @GetMapping("/conversations/unread")public Map<String,Object> unread(@RequestHeader("Authorization")String key){return service.unread(auth.requireUser(key).getId());}
     @GetMapping("/conversations")public Map<String,Object> list(@RequestHeader("Authorization")String key,@RequestParam(required=false)Long beforeUpdatedAt,@RequestParam(required=false)Long beforeId){return service.list(auth.requireUser(key).getId(),beforeUpdatedAt,beforeId);}
     @PostMapping("/conversations/direct/{userId}")public Map<String,Object> direct(@RequestHeader("Authorization")String key,@PathVariable Long userId){return service.direct(auth.requireUser(key).getId(),userId);}
