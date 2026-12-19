@@ -26,6 +26,7 @@ public class User {
     private String userType;
     private String name;
     @Column(length=2000) private String profileImageUrl;
+    @Column(name="profile_photo",length=2000) private String profilePhoto;
     private String phoneNumber;
     private List<Long> notificationHistory;
     private Boolean isMutedNotifications;

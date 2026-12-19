@@ -13,8 +13,8 @@ public class SocialViews {
     private final SocialMemberRepository members;
     public SocialViews(UserRepository users,SocialEventRepository events,SocialMemberRepository members){this.users=users;this.events=events;this.members=members;}
     public Map<String,Object> profile(User user){
-        String photo="";var photos=user.getIdentifyPhoto();
-        if(photos!=null&&!photos.isEmpty())photo=Objects.toString(photos.get(0),"");
+        String photo=Objects.toString(user.getProfilePhoto(),"").trim();var photos=user.getIdentifyPhoto();
+        if(photo.isEmpty()&&photos!=null&&!photos.isEmpty())photo=Objects.toString(photos.get(0),"");
         return Map.of("id",user.getId(),"name",Objects.toString(user.getName(),"İstifadəçi"),"photo",photo);
     }
     public Map<String,Object> directoryProfile(User user){

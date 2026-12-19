@@ -38,8 +38,26 @@ class SocialServiceTest {
     @Test void photoMutationPreservesIdentityDocumentsAndPromptOnlyDismissedExplicitly(){
         assertEquals(false,service.me(user.getId()).get("photoPromptHandled"));
         service.updatePhoto(user.getId(),"https://i.ibb.co/new.jpg");
-        assertEquals(List.of("https://i.ibb.co/new.jpg","https://i.ibb.co/document.jpg"),user.getIdentifyPhoto());
+        assertEquals(List.of("https://i.ibb.co/old.jpg","https://i.ibb.co/document.jpg"),user.getIdentifyPhoto());
+        assertEquals("https://i.ibb.co/new.jpg",user.getProfilePhoto());
+        assertNull(user.getProfileImageUrl());
+        assertEquals("https://i.ibb.co/new.jpg",service.me(user.getId()).get("photo"));
         assertEquals(true,service.me(user.getId()).get("photoPromptHandled"));
+    }
+    @Test void profilePhotoFallbackNeverMutatesIdentityPhotosForAnyAccountRole(){
+        for(String role:List.of("courier","customer","shop")){
+            user.setUserType(role);user.setProfilePhoto(null);em.flush();
+            assertEquals("https://i.ibb.co/old.jpg",service.me(user.getId()).get("photo"));
+            service.updatePhoto(user.getId(),"https://i.ibb.co/role-profile.jpg");
+            em.flush();em.clear();user=em.find(User.class,user.getId());
+            assertEquals(List.of("https://i.ibb.co/old.jpg","https://i.ibb.co/document.jpg"),user.getIdentifyPhoto());
+            assertEquals("https://i.ibb.co/role-profile.jpg",user.getProfilePhoto());
+            assertEquals("https://i.ibb.co/role-profile.jpg",service.me(user.getId()).get("photo"));
+        }
+        user.setIdentifyPhoto(null);user.setProfilePhoto(null);em.flush();
+        service.updatePhoto(user.getId(),"https://i.ibb.co/empty-profile.jpg");em.flush();em.clear();
+        user=em.find(User.class,user.getId());assertNull(user.getIdentifyPhoto());
+        assertEquals("https://i.ibb.co/empty-profile.jpg",user.getProfilePhoto());
     }
     @Test void cursorAndAdSequenceRemainStableAcrossDeletesAndNewMessages(){
         var ids=new ArrayList<Long>();for(int i=0;i<12;i++)ids.add((Long)service.sendGlobal(user.getId(),send("m"+i)).get("id"));
