@@ -2,6 +2,8 @@ package com.codesupreme.sifarisqrupu.social;
 
 import com.codesupreme.sifarisqrupu.dao.order.OrderRepository;
 import com.codesupreme.sifarisqrupu.model.order.Order;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -11,8 +13,25 @@ import static com.codesupreme.sifarisqrupu.social.SocialService.error;
 
 @Service @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 public class SocialConversationService {
+    @PersistenceContext private EntityManager em;
     private final SocialService social;private final OrderRepository orders;private final SocialReadRepository reads;private final SocialBlockRepository blocks;
     public SocialConversationService(SocialService social,OrderRepository orders,SocialReadRepository reads,SocialBlockRepository blocks){this.social=social;this.orders=orders;this.reads=reads;this.blocks=blocks;}
+    @Transactional(readOnly=true)
+    public Map<String,Object> people(Long actor,String query,Long after,int requested){
+        social.user(actor);String q=Objects.toString(query,"").trim();
+        if(q.length()>80||after!=null&&after<0)throw error(HttpStatus.BAD_REQUEST,"Axtarış düzgün deyil.");
+        int limit=Math.max(1,Math.min(60,requested));
+        String pattern=q.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        var rows=social.spaces().socialPeople(actor,after==null?0L:after,pattern,PageRequest.of(0,limit+1));
+        boolean more=rows.size()>limit;var page=rows.subList(0,Math.min(limit,rows.size()));
+        var out=new LinkedHashMap<String,Object>();out.put("items",page.stream().map(social.views()::profile).toList());
+        out.put("hasMore",more);out.put("nextAfterId",page.isEmpty()?null:page.get(page.size()-1).getId());return out;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> unread(Long actor){
+        social.user(actor);
+        return Map.of("unread",em.createQuery("select count(m) from SocialMessage m where m.deleted=false and m.senderId<>:actor and m.sequence>coalesce((select r.sequence from SocialRead r where r.spaceId=m.spaceId and r.userId=:actor),0) and m.spaceId in (select s.id from SocialSpace s where (s.userA=:actor or s.userB=:actor) and (s.kind='DIRECT' or (s.kind='ORDER' and exists(select o.id from Order o where o.id=s.orderId and o.customerId=s.userA and (s.userA=:actor or o.courierId=:actor)))))",Long.class).setParameter("actor",actor).getSingleResult());
+    }
     public Map<String,Object> direct(Long actor,Long other){social.user(actor);social.user(other);if(actor.equals(other))throw error(HttpStatus.BAD_REQUEST,"Özünüzə mesaj yaza bilməzsiniz.");social.lockUser(Math.min(actor,other));String key="D-"+Math.min(actor,other)+"-"+Math.max(actor,other);var s=social.spaces().findBySpaceKey(key).orElseGet(()->create(key,"DIRECT",actor,other,null));return describe(actor,s);}
     public Map<String,Object> order(Long actor,Long orderId){social.user(actor);var o=orders.findByIdForUpdate(orderId).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Sifariş tapılmadı."));if(o.getCourierId()==null||o.getCustomerId()==null||!Objects.equals(actor,o.getCustomerId())&&!Objects.equals(actor,o.getCourierId()))throw error(HttpStatus.FORBIDDEN,"Sifarişin iştirakçısı deyilsiniz.");String key="O-"+orderId+"-"+o.getCourierId();var s=social.spaces().findBySpaceKey(key).orElseGet(()->create(key,"ORDER",o.getCustomerId(),o.getCourierId(),o));return describe(actor,s);}
     private SocialSpace create(String key,String kind,Long a,Long b,Order order){var s=new SocialSpace();s.setSpaceKey(key);s.setKind(kind);s.setUserA(a);s.setUserB(b);s.setUpdatedAt(System.currentTimeMillis());if(order!=null){s.setOrderId(order.getId());s.setCourierId(order.getCourierId());}return social.spaces().saveAndFlush(s);}

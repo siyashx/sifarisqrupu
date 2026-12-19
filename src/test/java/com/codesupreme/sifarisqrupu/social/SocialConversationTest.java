@@ -36,7 +36,12 @@ class SocialConversationTest {
     }
     @Test void reassignmentRevokesOldCourierAndNewCourierGetsCleanConversation(){
         long oldId=(Long)conversations.order(a.getId(),order.getId()).get("id");conversations.send(b.getId(),oldId,send("old"));
+        conversations.send(a.getId(),oldId,send("customer"));
+        assertEquals(1L,conversations.unread(b.getId()).get("unread"));
         order.setCourierId(c.getId());em.flush();
+        assertEquals(0L,conversations.unread(b.getId()).get("unread"));
+        assertEquals(0L,conversations.unread(c.getId()).get("unread"));
+        assertEquals(1L,conversations.unread(a.getId()).get("unread"));
         assertThrows(ResponseStatusException.class,()->conversations.feed(b.getId(),oldId,null,null,40));
         long newId=(Long)conversations.order(c.getId(),order.getId()).get("id");assertNotEquals(oldId,newId);
         assertTrue(((List<?>)conversations.feed(c.getId(),newId,null,null,40).get("items")).isEmpty());
@@ -68,5 +73,36 @@ class SocialConversationTest {
         em.flush();em.clear();var stats=em.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();stats.setStatisticsEnabled(true);stats.clear();
         var first=conversations.list(a.getId(),null,null);assertEquals(60,((List<?>)first.get("items")).size());assertEquals(true,first.get("hasMore"));assertTrue(stats.getQueryExecutionCount()<=9,"Inbox must batch profiles, reads, last messages and counts");
         var next=conversations.list(a.getId(),(Long)first.get("nextBeforeUpdatedAt"),(Long)first.get("nextBeforeId"));assertEquals(5,((List<?>)next.get("items")).size());assertEquals(false,next.get("hasMore"));
+    }
+    @Test void directoryIsBoundedAndOmitsSelfDisabledBlockedAndSensitiveFields(){
+        var hidden=add("Hidden");hidden.setIsDisable(true);em.flush();
+        conversations.block(a.getId(),b.getId(),true);
+        var result=conversations.people(a.getId(),"",null,1);
+        var first=(List<Map<String,Object>>)result.get("items");assertEquals(1,first.size());
+        assertEquals(c.getId(),first.get(0).get("id"));
+        assertEquals(Set.of("id","name","photo"),first.get(0).keySet());
+        assertFalse(result.toString().contains("0501234567"));
+        assertTrue(((List<?>)conversations.people(a.getId(),"Hidden",null,40).get("items")).isEmpty());
+    }
+    @Test void privateImagesStayPrivateAndUnreadTotalClearsOnlyOnRead(){
+        long id=(Long)conversations.direct(a.getId(),b.getId()).get("id");
+        var request=new SocialService.Send("private-image","","https://i.ibb.co/private.jpg",null);
+        var saved=conversations.send(a.getId(),id,request);
+        assertEquals("https://i.ibb.co/private.jpg",saved.get("imageUrl"));
+        assertEquals(1L,conversations.unread(b.getId()).get("unread"));
+        assertEquals(0L,conversations.unread(a.getId()).get("unread"));
+        assertThrows(ResponseStatusException.class,()->conversations.feed(c.getId(),id,null,null,40));
+        conversations.read(b.getId(),id,((Number)saved.get("sequence")).longValue());
+        assertEquals(0L,conversations.unread(b.getId()).get("unread"));
+    }
+    @Test void directoryPagesAndTreatsSearchWildcardsLiterally(){
+        var literal=add("%Literal");em.flush();
+        var first=conversations.people(a.getId(),"",null,1);
+        assertEquals(true,first.get("hasMore"));assertEquals(b.getId(),first.get("nextAfterId"));
+        var second=conversations.people(a.getId(),"",(Long)first.get("nextAfterId"),1);
+        assertEquals(c.getId(),((List<Map<String,Object>>)second.get("items")).get(0).get("id"));
+        var escaped=(List<Map<String,Object>>)conversations.people(a.getId(),"%",null,40).get("items");
+        assertEquals(1,escaped.size());assertEquals(literal.getId(),escaped.get(0).get("id"));
+        assertThrows(ResponseStatusException.class,()->conversations.people(a.getId(),"",-1L,40));
     }
 }
