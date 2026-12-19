@@ -96,13 +96,26 @@ class SocialConversationTest {
         assertEquals(0L,conversations.unread(b.getId()).get("unread"));
     }
     @Test void directoryPagesAndTreatsSearchWildcardsLiterally(){
-        var literal=add("%Literal");em.flush();
         var first=conversations.people(a.getId(),"",null,1);
         assertEquals(true,first.get("hasMore"));assertEquals(b.getId(),first.get("nextAfterId"));
         var second=conversations.people(a.getId(),"",(Long)first.get("nextAfterId"),1);
         assertEquals(c.getId(),((List<Map<String,Object>>)second.get("items")).get(0).get("id"));
+        var literal=add("%Literal");em.flush();
         var escaped=(List<Map<String,Object>>)conversations.people(a.getId(),"%",null,40).get("items");
         assertEquals(1,escaped.size());assertEquals(literal.getId(),escaped.get(0).get("id"));
         assertThrows(ResponseStatusException.class,()->conversations.people(a.getId(),"",-1L,40));
+    }
+    @Test void directorySortsAllPagesByNameAndKeepsDuplicateNames(){
+        var z=add("Sort Zoe");var alex=add("Sort alex");var same=add("Sort Alex");var bob=add("Sort bob");em.flush();
+        Long after=null;String afterName=null;var seen=new ArrayList<Long>();
+        for(int i=0;i<4;i++){
+            var page=conversations.people(a.getId(),"Sort ",after,afterName,1);
+            var rows=(List<Map<String,Object>>)page.get("items");assertEquals(1,rows.size());
+            seen.add((Long)rows.get(0).get("id"));assertEquals(i<3,page.get("hasMore"));
+            after=(Long)page.get("nextAfterId");afterName=(String)page.get("nextAfterName");
+        }
+        assertEquals(List.of(alex.getId(),same.getId(),bob.getId(),z.getId()),seen);
+        var legacy=conversations.people(a.getId(),"Sort ",same.getId(),1);
+        assertEquals(bob.getId(),((List<Map<String,Object>>)legacy.get("items")).get(0).get("id"));
     }
 }

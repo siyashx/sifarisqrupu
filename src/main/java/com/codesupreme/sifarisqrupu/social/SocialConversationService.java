@@ -18,14 +18,21 @@ public class SocialConversationService {
     public SocialConversationService(SocialService social,OrderRepository orders,SocialReadRepository reads,SocialBlockRepository blocks){this.social=social;this.orders=orders;this.reads=reads;this.blocks=blocks;}
     @Transactional(readOnly=true)
     public Map<String,Object> people(Long actor,String query,Long after,int requested){
+        return people(actor,query,after,null,requested);
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> people(Long actor,String query,Long after,String afterName,int requested){
         social.user(actor);String q=Objects.toString(query,"").trim();
-        if(q.length()>80||after!=null&&after<0)throw error(HttpStatus.BAD_REQUEST,"Axtarış düzgün deyil.");
+        if(q.length()>80||after!=null&&after<0||afterName!=null&&afterName.length()>255)throw error(HttpStatus.BAD_REQUEST,"Axtarış düzgün deyil.");
         int limit=Math.max(1,Math.min(60,requested));
         String pattern=q.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-        var rows=social.spaces().socialPeople(actor,after==null?0L:after,pattern,PageRequest.of(0,limit+1));
+        // Older app versions send only afterId; resolve their alphabetical cursor too.
+        String cursorName=afterName==null&&after!=null&&after>0?social.users().findById(after).map(u->Objects.toString(u.getName(),"")).orElse(""):Objects.toString(afterName,"");
+        var rows=social.spaces().socialPeople(actor,after==null?0L:after,cursorName,pattern,PageRequest.of(0,limit+1));
         boolean more=rows.size()>limit;var page=rows.subList(0,Math.min(limit,rows.size()));
         var out=new LinkedHashMap<String,Object>();out.put("items",page.stream().map(social.views()::profile).toList());
-        out.put("hasMore",more);out.put("nextAfterId",page.isEmpty()?null:page.get(page.size()-1).getId());return out;
+        out.put("hasMore",more);out.put("nextAfterId",page.isEmpty()?null:page.get(page.size()-1).getId());
+        out.put("nextAfterName",page.isEmpty()?null:Objects.toString(page.get(page.size()-1).getName(),""));return out;
     }
     @Transactional(readOnly=true)
     public Map<String,Object> unread(Long actor){
