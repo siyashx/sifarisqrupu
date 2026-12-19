@@ -108,9 +108,16 @@ public class SocialConversationService {
     private void messageChanged(Long actor,SocialSpace s,SocialMessage m){
         social.events().publishEvent(new SocialChange(s.getId(),m.getId(),"DIRECT",actor,Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA(),null));
     }
+    static boolean withinMessageWindow(long createdAt,long now,long hours){
+        return createdAt>0&&createdAt<=now&&now-createdAt<hours*3_600_000L;
+    }
+    private void requireMessageWindow(SocialMessage m,long hours){
+        if(!withinMessageWindow(m.getCreatedAt(),System.currentTimeMillis(),hours))throw error(HttpStatus.CONFLICT,"Əməliyyat mümkün deyil.");
+    }
     public Map<String,Object> edit(Long actor,Long id,Long messageId,String value){
         var s=modifiable(actor,id);var m=ownMessage(actor,id,messageId);
         if(m.isDeleted()||m.getEventId()!=null)throw error(HttpStatus.BAD_REQUEST,"Mesaj dəyişdirilə bilməz.");
+        requireMessageWindow(m,3);
         String text=SocialService.text(value);
         if(text.isEmpty()&&Objects.toString(m.getImageUrl(),"").isEmpty())throw error(HttpStatus.BAD_REQUEST,"Mesaj boş ola bilməz.");
         m.setText(text);m.setEditedAt(System.currentTimeMillis());messageChanged(actor,s,m);
@@ -118,7 +125,7 @@ public class SocialConversationService {
     }
     public Map<String,Object> delete(Long actor,Long id,Long messageId){
         var s=modifiable(actor,id);var m=ownMessage(actor,id,messageId);
-        if(!m.isDeleted()){m.setDeleted(true);m.setText("");m.setImageUrl("");messageChanged(actor,s,m);}
+        if(!m.isDeleted()){requireMessageWindow(m,5);m.setDeleted(true);m.setText("");m.setImageUrl("");messageChanged(actor,s,m);}
         return Map.of("ok",true);
     }
     public Map<String,Object> block(Long actor,Long target,boolean value){social.user(actor);social.user(target);social.lockUser(Math.min(actor,target));if(actor.equals(target))throw error(HttpStatus.BAD_REQUEST,"Özünüzü bloklaya bilməzsiniz.");String key=actor+"-"+target;if(value){var b=new SocialBlock();b.setId(key);b.setOwnerId(actor);b.setTargetId(target);blocks.save(b);}else blocks.deleteById(key);return Map.of("blocked",value);}

@@ -201,4 +201,25 @@ class SocialConversationTest {
         conversations.block(a.getId(),b.getId(),true);
         assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),id,mid,"Blocked"));
     }
+    @Test void privateMessageTimeWindowsAreStrictAtTheirOriginalCreationTime(){
+        long now=System.currentTimeMillis();
+        assertTrue(SocialConversationService.withinMessageWindow(now-3*3_600_000L+1,now,3));
+        assertFalse(SocialConversationService.withinMessageWindow(now-3*3_600_000L,now,3));
+        assertTrue(SocialConversationService.withinMessageWindow(now-5*3_600_000L+1,now,5));
+        assertFalse(SocialConversationService.withinMessageWindow(now-5*3_600_000L,now,5));
+        assertFalse(SocialConversationService.withinMessageWindow(now+1,now,3));
+        assertFalse(SocialConversationService.withinMessageWindow(0,now,5));
+        long id=(Long)conversations.direct(a.getId(),b.getId()).get("id");
+        long mid=(Long)conversations.send(a.getId(),id,send("Original")).get("id");
+        var m=em.find(SocialMessage.class,mid);m.setCreatedAt(now-4*3_600_000L);em.flush();
+        var failure=assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),id,mid,"Not allowed"));
+        assertFalse(Objects.toString(failure.getReason(),"").contains("saat"));
+        assertEquals("Original",conversations.message(b.getId(),id,mid).get("text"));
+        conversations.delete(a.getId(),id,mid);assertEquals(true,conversations.message(b.getId(),id,mid).get("deleted"));
+        long old=(Long)conversations.send(a.getId(),id,send("Too old")).get("id");
+        em.find(SocialMessage.class,old).setCreatedAt(now-6*3_600_000L);em.flush();
+        assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),id,old,"Not allowed"));
+        assertThrows(ResponseStatusException.class,()->conversations.delete(a.getId(),id,old));
+        assertEquals(false,conversations.message(b.getId(),id,old).get("deleted"));
+    }
 }
