@@ -9,4 +9,5 @@ public class SocialEvent {
     private long startsAt;private long endsAt;
     @Column(nullable=false,length=12) private String status;
     private Long sharedMessageId;
+    private Integer maxParticipants;
 }

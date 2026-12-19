@@ -9,5 +9,7 @@ public class SocialPreference {
     private boolean globalMuted=true;
     @Column(nullable=false,columnDefinition="boolean default false")
     private boolean privateMuted;
+    @Column(nullable=false,columnDefinition="boolean default false")
+    private boolean eventsMuted;
     private long globalReadSequence;
 }

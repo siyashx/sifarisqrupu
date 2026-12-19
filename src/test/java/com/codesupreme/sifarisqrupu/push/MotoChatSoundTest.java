@@ -8,6 +8,7 @@ class MotoChatSoundTest {
   method.setAccessible(true);return (String)method.invoke(null,app,data);
  }
  @Test void socialChatsShareShortSoundButOrderAlertsKeepTheirSound() throws Exception {
+  assertEquals("social_event.caf",sound("ELEHBER",Map.of("scope","social","event","event_created","channel","social_events")));
   assertEquals("moto_chat.caf",sound("ELEHBER",Map.of("scope","social","event","global")));
   assertEquals("moto_chat.caf",sound("ELEHBER",Map.of("scope","mototaxi_chat")));
   assertEquals("moto_chat.caf",sound("ELEHBER",Map.of("scope","social","event","direct")));

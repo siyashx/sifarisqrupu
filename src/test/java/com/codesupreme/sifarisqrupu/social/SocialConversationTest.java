@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase(replace=org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes=SocialConversationTest.Config.class)
 class SocialConversationTest {
-    @Configuration @EntityScan(basePackageClasses={SocialSpace.class,User.class,Order.class})
+    @Configuration @EntityScan(basePackageClasses={SocialSpace.class,User.class,Order.class,com.codesupreme.sifarisqrupu.push.PushDevice.class})
     @EnableJpaRepositories(basePackageClasses={SocialSpaceRepository.class,com.codesupreme.sifarisqrupu.dao.user.UserRepository.class,OrderRepository.class})
     @Import({SocialService.class,SocialViews.class,SocialConversationService.class,SocialEventService.class,SocialDeliveryGuard.class}) static class Config {}
     @Autowired SocialConversationService conversations;@Autowired SocialService messages;@Autowired SocialEventService events;@Autowired EntityManager em;
@@ -60,7 +60,7 @@ class SocialConversationTest {
         var outsider=events.detail(c.getId(),id);assertFalse(outsider.toString().contains("0501234567"));
         events.join(b.getId(),id);events.join(b.getId(),id);
         assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));assertTrue(events.detail(b.getId(),id).toString().contains("0501234567"));
-        assertEquals(events.share(a.getId(),id,false).get("id"),events.share(a.getId(),id,false).get("id"));
+        assertNotEquals(events.share(a.getId(),id,false).get("id"),events.share(a.getId(),id,false).get("id"));
         events.finish(a.getId(),id,false);assertThrows(ResponseStatusException.class,()->events.join(c.getId(),id));
     }
     @Test void globalNotificationsRequireOptInAndAlreadyReadMessagesDoNotNotify(){
@@ -221,5 +221,53 @@ class SocialConversationTest {
         assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),id,old,"Not allowed"));
         assertThrows(ResponseStatusException.class,()->conversations.delete(a.getId(),id,old));
         assertEquals(false,conversations.message(b.getId(),id,old).get("deleted"));
+    }
+    @Test void eventsUseTemplatesAndEnforceCapacityIncludingOwner(){
+        assertThrows(ResponseStatusException.class,()->events.create(a.getId(),new SocialEventService.Create("Arbitrary text","",null,2),false));
+        for(int cap:List.of(1,101))assertThrows(ResponseStatusException.class,()->events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null,cap),false));
+        var created=events.create(a.getId(),new SocialEventService.Create("Moto görüş","Bakı",null,2),false);long id=(Long)created.get("id");
+        assertEquals(true,created.get("joined"));assertEquals(true,created.get("canManage"));assertEquals(1L,created.get("participantCount"));
+        events.join(b.getId(),id);events.join(b.getId(),id);assertEquals(true,events.detail(a.getId(),id).get("full"));
+        assertThrows(ResponseStatusException.class,()->events.join(c.getId(),id));
+        events.leave(b.getId(),id);events.join(c.getId(),id);assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));
+        var unlimited=events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null,null),false);
+        long un=(Long)unlimited.get("id");events.join(b.getId(),un);events.join(c.getId(),un);
+        assertNull(unlimited.get("maxParticipants"));assertEquals(3L,events.detail(a.getId(),un).get("participantCount"));
+    }
+    @Test void eventUnreadMuteOwnershipAndContactAccessAreIndependentOfChat(){
+        long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null),false).get("id");
+        assertEquals(0L,events.unread(a.getId()).get("unread"));assertEquals(1L,events.unread(b.getId()).get("unread"));
+        assertTrue(((List<?>)events.list(a.getId(),null,false,false).get("items")).isEmpty());
+        assertEquals(1,((List<?>)events.list(a.getId(),null,false,true).get("items")).size());
+        assertFalse(events.detail(b.getId(),id).toString().contains("0501234567"));
+        var data=Map.of("scope","social","event","event_created","socialEventId",""+id);
+        assertTrue(delivery.allows(data,b.getId()));events.mute(b.getId(),true);assertFalse(delivery.allows(data,b.getId()));
+        assertEquals(1L,events.unread(b.getId()).get("unread"));assertEquals(true,messages.me(b.getId()).get("globalMuted"));
+        events.mute(b.getId(),false);events.read(b.getId(),id);assertEquals(0L,events.unread(b.getId()).get("unread"));assertFalse(delivery.allows(data,b.getId()));
+        events.join(b.getId(),id);var detail=events.detail(b.getId(),id);
+        var participants=(List<Map<String,Object>>)detail.get("participants");
+        assertTrue(participants.stream().filter(p->p.get("id").equals(a.getId())).allMatch(p->p.containsKey("phone")));
+        assertTrue(participants.stream().filter(p->p.get("id").equals(b.getId())).noneMatch(p->p.containsKey("phone")));
+        events.finish(a.getId(),id,false);assertEquals(0L,events.unread(c.getId()).get("unread"));
+    }
+    @Test void eventShareLimitIsFiveAcrossAllOwnedEventsPerBakuDay(){
+        long first=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null),false).get("id");
+        long second=(Long)events.create(a.getId(),new SocialEventService.Create("Çay içirəm","",null),false).get("id");
+        var ids=new HashSet<Long>();for(int i=0;i<5;i++)ids.add((Long)events.share(a.getId(),i%2==0?first:second,false).get("id"));
+        assertEquals(5,ids.size());messages.deleteGlobal(a.getId(),ids.iterator().next(),false);
+        assertThrows(ResponseStatusException.class,()->events.share(a.getId(),first,false));
+        assertThrows(ResponseStatusException.class,()->events.share(b.getId(),first,false));
+        for(Long id:ids)em.find(SocialMessage.class,id).setCreatedAt(System.currentTimeMillis()-2*86_400_000L);em.flush();
+        assertNotNull(events.share(a.getId(),first,false).get("id"));
+    }
+    @Test void eventPushRecipientsAreDeduplicatedAndRespectMuteAndApplication(){
+        for(var u:List.of(a,b,c)){
+            var device=new com.codesupreme.sifarisqrupu.push.PushDevice();device.setUserId(u.getId());device.setAppCode("ELEHBER");device.setInstallationId("test-"+u.getId());device.setToken("test-token-"+u.getId());device.setPlatform("android");device.setEnabled(true);em.persist(device);
+        }
+        var duplicate=new com.codesupreme.sifarisqrupu.push.PushDevice();duplicate.setUserId(b.getId());duplicate.setAppCode("ELEHBER");duplicate.setInstallationId("another");duplicate.setToken("another");duplicate.setPlatform("ios");duplicate.setEnabled(true);em.persist(duplicate);em.flush();
+        var recipients=em.createQuery(SocialEventSignals.RECIPIENT_QUERY,Long.class).setParameter("actor",a.getId()).getResultList();
+        assertEquals(Set.of(b.getId(),c.getId()),new HashSet<>(recipients));assertEquals(2,recipients.size());
+        events.mute(c.getId(),true);em.flush();
+        assertEquals(List.of(b.getId()),em.createQuery(SocialEventSignals.RECIPIENT_QUERY,Long.class).setParameter("actor",a.getId()).getResultList());
     }
 }

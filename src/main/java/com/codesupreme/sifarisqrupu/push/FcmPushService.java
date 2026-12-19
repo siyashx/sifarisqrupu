@@ -215,6 +215,7 @@ public class FcmPushService {
     }
 
     private static String iosSound(String appCode, Map<String,String> data) {
+        if("ELEHBER".equals(appCode)&&"social".equals(data.get("scope"))&&"event_created".equals(data.get("event")))return "social_event.caf";
         // Mirror each Android app's channel mapping using bundled Apple sounds.
         if ("ELEHBER".equals(appCode) && !"mototaxi".equals(data.get("scope")) &&
             (("social".equals(data.get("scope")) && Set.of("global","direct","order").contains(data.getOrDefault("event",""))) ||

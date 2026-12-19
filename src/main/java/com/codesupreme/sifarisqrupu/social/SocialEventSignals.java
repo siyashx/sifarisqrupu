@@ -1,0 +1,33 @@
+package com.codesupreme.sifarisqrupu.social;
+import com.codesupreme.sifarisqrupu.push.FcmPushService;
+import jakarta.persistence.*;
+import org.springframework.stereotype.Component;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.slf4j.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+@Component public class SocialEventSignals {
+ static final String RECIPIENT_QUERY="select distinct d.userId from PushDevice d where d.appCode='ELEHBER' and d.enabled=true and d.userId<>:actor and not exists(select p.userId from SocialPreference p where p.userId=d.userId and p.eventsMuted=true)";
+ private static final Logger log=LoggerFactory.getLogger(SocialEventSignals.class);
+ private final SimpMessagingTemplate socket;private final SocialEventRepository events;private final FcmPushService push;private final TransactionTemplate transaction;
+ @PersistenceContext private EntityManager em;
+ private final ExecutorService worker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(128),task->{var t=new Thread(task,"social-event-push");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
+ public SocialEventSignals(SimpMessagingTemplate socket,SocialEventRepository events,FcmPushService push,PlatformTransactionManager manager){this.socket=socket;this.events=events;this.push=push;transaction=new TransactionTemplate(manager);transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);}
+ @jakarta.annotation.PreDestroy public void close(){worker.shutdownNow();}
+ @TransactionalEventListener public void changed(SocialEventChange change){
+  var data=Map.<String,Object>of("eventId",change.eventId(),"kind",change.read()?"EVENT_READ":change.created()?"EVENT_CREATED":"EVENT_CHANGED");
+  try{if(change.read())socket.convertAndSendToUser("social:"+change.actor(),"/queue/social",data);else socket.convertAndSend("/topic/social-events",data);}catch(RuntimeException e){log.warn("Event realtime invalidation failed for {}",change.eventId());}
+  if(!change.created())return;
+  try{worker.execute(()->{
+   try{transaction.executeWithoutResult(status->{
+    var e=events.findById(change.eventId()).orElse(null);if(e==null||!SocialEventService.active(e))return;
+    var recipients=em.createQuery(RECIPIENT_QUERY,Long.class).setParameter("actor",change.actor()).getResultList();
+    push.enqueue("ELEHBER",recipients,"Yeni tədbir",e.getTitle(),Map.of("scope","social","channel","social_events","event","event_created","socialEventId",e.getId(),"route","/social/events/"+e.getId()),3600,"social-event-created-"+e.getId());
+   });}catch(RuntimeException e){log.warn("Event push queue failed for {}",change.eventId());}
+  });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}
+ }
+}
