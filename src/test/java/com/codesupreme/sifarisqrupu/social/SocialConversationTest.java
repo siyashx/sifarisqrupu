@@ -171,4 +171,34 @@ class SocialConversationTest {
         b.setIsDisable(true);
         assertThrows(ResponseStatusException.class,()->conversations.avatarSource(c.getId(),b.getId()));
     }
+    @Test void privateEditDeleteRequireOwnershipAndUpdateBothParticipantsWithoutNewSequence(){
+        long id=(Long)conversations.direct(a.getId(),b.getId()).get("id");
+        long mid=(Long)conversations.send(a.getId(),id,send("Original")).get("id");
+        assertThrows(ResponseStatusException.class,()->conversations.edit(b.getId(),id,mid,"Other"));
+        assertThrows(ResponseStatusException.class,()->conversations.delete(b.getId(),id,mid));
+        assertThrows(ResponseStatusException.class,()->conversations.message(c.getId(),id,mid));
+        assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),id,mid," "));
+        var changed=conversations.edit(a.getId(),id,mid,"Edited");
+        assertEquals("Edited",changed.get("text"));assertEquals(true,changed.get("edited"));assertEquals(1L,changed.get("sequence"));
+        assertEquals("Edited",conversations.message(b.getId(),id,mid).get("text"));
+        assertEquals(1L,conversations.unread(b.getId()).get("unread"));
+        conversations.delete(a.getId(),id,mid);conversations.delete(a.getId(),id,mid);
+        var deleted=conversations.message(b.getId(),id,mid);
+        assertEquals(true,deleted.get("deleted"));assertEquals("",deleted.get("text"));assertEquals("",deleted.get("imageUrl"));
+        assertEquals(1L,deleted.get("sequence"));assertEquals(0L,conversations.unread(b.getId()).get("unread"));
+        assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),id,mid,"Restore"));
+    }
+    @Test void privateMutationDoesNotAcceptAnotherRoomOrOrderAndPreservesImageCaption(){
+        long id=(Long)conversations.direct(a.getId(),b.getId()).get("id");
+        long mid=(Long)conversations.send(a.getId(),id,new SocialService.Send("caption","Original","https://i.ibb.co/photo.jpg",null)).get("id");
+        var changed=conversations.edit(a.getId(),id,mid,"");assertEquals("https://i.ibb.co/photo.jpg",changed.get("imageUrl"));
+        long other=(Long)conversations.direct(a.getId(),c.getId()).get("id");
+        assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),other,mid,"Wrong room"));
+        assertThrows(ResponseStatusException.class,()->conversations.delete(a.getId(),other,mid));
+        long orderRoom=(Long)conversations.order(a.getId(),order.getId()).get("id");
+        long orderMessage=(Long)conversations.send(a.getId(),orderRoom,send("Order")).get("id");
+        assertThrows(ResponseStatusException.class,()->conversations.delete(a.getId(),orderRoom,orderMessage));
+        conversations.block(a.getId(),b.getId(),true);
+        assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),id,mid,"Blocked"));
+    }
 }

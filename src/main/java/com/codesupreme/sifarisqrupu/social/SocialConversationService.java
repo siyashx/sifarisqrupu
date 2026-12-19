@@ -90,5 +90,36 @@ public class SocialConversationService {
         var last=spaces.get(spaces.size()-1);result.put("nextBeforeUpdatedAt",last.getUpdatedAt());result.put("nextBeforeId",last.getId());return result;
     }
     public Map<String,Object> read(Long actor,Long id,long sequence){var s=require(actor,id,false);social.spaces().lock(s.getId()).orElseThrow();String key=id+"-"+actor;var read=reads.findById(key).orElseGet(()->{var r=new SocialRead();r.setId(key);r.setSpaceId(id);r.setUserId(actor);return r;});long previous=read.getSequence();read.setSequence(Math.max(previous,Math.min(s.getSequence(),Math.max(0,sequence))));reads.save(read);if(read.getSequence()>previous)social.events().publishEvent(new SocialChange(id,null,"READ",actor,Objects.equals(s.getUserA(),actor)?s.getUserB():s.getUserA(),s.getOrderId()));return Map.of("ok",true);}
+    private SocialMessage messageIn(Long id,Long messageId){
+        var m=social.messages().findById(messageId).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Mesaj tapılmadı."));
+        if(!Objects.equals(m.getSpaceId(),id))throw error(HttpStatus.NOT_FOUND,"Mesaj tapılmadı.");return m;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> message(Long actor,Long id,Long messageId){require(actor,id,false);return social.views().messages(List.of(messageIn(id,messageId))).get(0);}
+    private SocialSpace modifiable(Long actor,Long id){
+        var s=require(actor,id,true);
+        if(!"DIRECT".equals(s.getKind()))throw error(HttpStatus.BAD_REQUEST,"Bu söhbətdə mesaj dəyişdirilə bilməz.");
+        social.spaces().lock(id).orElseThrow();return s;
+    }
+    private SocialMessage ownMessage(Long actor,Long id,Long messageId){
+        var m=messageIn(id,messageId);
+        if(m.isAdminSender()||!Objects.equals(m.getSenderId(),actor))throw error(HttpStatus.FORBIDDEN,"Yalnız öz mesajınızı dəyişə bilərsiniz.");return m;
+    }
+    private void messageChanged(Long actor,SocialSpace s,SocialMessage m){
+        social.events().publishEvent(new SocialChange(s.getId(),m.getId(),"DIRECT",actor,Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA(),null));
+    }
+    public Map<String,Object> edit(Long actor,Long id,Long messageId,String value){
+        var s=modifiable(actor,id);var m=ownMessage(actor,id,messageId);
+        if(m.isDeleted()||m.getEventId()!=null)throw error(HttpStatus.BAD_REQUEST,"Mesaj dəyişdirilə bilməz.");
+        String text=SocialService.text(value);
+        if(text.isEmpty()&&Objects.toString(m.getImageUrl(),"").isEmpty())throw error(HttpStatus.BAD_REQUEST,"Mesaj boş ola bilməz.");
+        m.setText(text);m.setEditedAt(System.currentTimeMillis());messageChanged(actor,s,m);
+        return social.views().messages(List.of(m)).get(0);
+    }
+    public Map<String,Object> delete(Long actor,Long id,Long messageId){
+        var s=modifiable(actor,id);var m=ownMessage(actor,id,messageId);
+        if(!m.isDeleted()){m.setDeleted(true);m.setText("");m.setImageUrl("");messageChanged(actor,s,m);}
+        return Map.of("ok",true);
+    }
     public Map<String,Object> block(Long actor,Long target,boolean value){social.user(actor);social.user(target);social.lockUser(Math.min(actor,target));if(actor.equals(target))throw error(HttpStatus.BAD_REQUEST,"Özünüzü bloklaya bilməzsiniz.");String key=actor+"-"+target;if(value){var b=new SocialBlock();b.setId(key);b.setOwnerId(actor);b.setTargetId(target);blocks.save(b);}else blocks.deleteById(key);return Map.of("blocked",value);}
 }
