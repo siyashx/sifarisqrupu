@@ -11,7 +11,7 @@ EXPOSE 9898
 
 # Sağlık kontrolü (HTTPS isteği)
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
-  CMD curl --fail --insecure https://localhost:9898/ || exit 1
+  CMD curl --silent --show-error --insecure --output /dev/null https://localhost:9898/ || exit 1
 
 # Uygulamayı başlat
 ENTRYPOINT ["java", "-jar", "sifarisqrupu.jar"]

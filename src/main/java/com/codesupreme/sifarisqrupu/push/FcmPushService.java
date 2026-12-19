@@ -216,6 +216,9 @@ public class FcmPushService {
 
     private static String iosSound(String appCode, Map<String,String> data) {
         // Mirror each Android app's channel mapping using bundled Apple sounds.
+        if ("ELEHBER".equals(appCode) && !"mototaxi".equals(data.get("scope")) &&
+            (("social".equals(data.get("scope")) && "global".equals(data.get("event"))) ||
+             "mototaxi_chat".equals(data.get("scope")) || "moto_chat".equals(data.get("channel")))) return "moto_chat.caf";
         if(Set.of("ELEHBER","ZAKAZ").contains(appCode) && ("pairing".equals(data.get("scope"))||"pairing".equals(data.get("channel")))) return "pairing_notify.caf";
         if (Set.of("ELEHBER","ZAKAZ").contains(appCode) && "won".equals(data.get("event")) &&
             ("lottery".equals(data.get("channel")) || "lottery".equals(data.get("scope")))) return "lottery_winner.caf";
