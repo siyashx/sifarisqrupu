@@ -26,7 +26,7 @@ class SocialSignalsTest {
   var tx=mock(PlatformTransactionManager.class);when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
   var preferences=mock(SocialPreferenceRepository.class);when(preferences.findGlobalRecipientIds()).thenReturn(List.of(1L,2L));
   when(preferences.findById(anyLong())).thenReturn(Optional.empty());
-  var messages=mock(SocialMessageRepository.class);when(messages.findById(7L)).thenReturn(Optional.of(message()));
+  var messages=mock(SocialMessageRepository.class);when(messages.findById(7L)).thenReturn(Optional.of(message()));when(messages.lockForOrderNotification(7L)).thenReturn(Optional.of(message()));
   var users=mock(UserRepository.class);when(users.findById(1L)).thenReturn(Optional.of(com.codesupreme.sifarisqrupu.model.user.User.builder().id(1L).name("Code Supreme").build()));
   var push=mock(FcmPushService.class);
   var queued=new CountDownLatch(1);
@@ -36,7 +36,7 @@ class SocialSignalsTest {
    service.changed(new SocialChange(1L,7L,kind,1L,"GLOBAL".equals(kind)?null:2L,"ORDER".equals(kind)?9L:null,1L));
    assertTrue(queued.await(2,TimeUnit.SECONDS),"Social push was not queued");
    var data=org.mockito.ArgumentCaptor.forClass(Map.class);
-   verify(push).enqueue(eq("ELEHBER"),eq(List.of(2L)),eq("GLOBAL".equals(kind)?"Moto Taksi Çat":"Code Supreme"),eq("GLOBAL".equals(kind)?"Code Supreme: Salam, necəsiz?":"Salam, necəsiz?"),data.capture(),eq(3600),eq("social-message-7"));
+   verify(push).enqueue(eq("ELEHBER"),eq(List.of(2L)),eq("GLOBAL".equals(kind)?"Moto Taksi Çat":"ORDER".equals(kind)?"Sifariş #9 · Code Supreme":"Code Supreme"),eq("GLOBAL".equals(kind)?"Code Supreme: Salam, necəsiz?":"Salam, necəsiz?"),data.capture(),eq(3600),eq("ORDER".equals(kind)?"order-chat-7":"social-message-7"));
    assertEquals("social",data.getValue().get("scope"));assertEquals("social",data.getValue().get("channel"));
    assertEquals("Code Supreme",data.getValue().get("senderName"));assertEquals("Salam, necəsiz?",data.getValue().get("messageText"));
    assertEquals("GLOBAL".equals(kind)?"/moto-taksi-chat":"/social/conversations/1",data.getValue().get("route"));

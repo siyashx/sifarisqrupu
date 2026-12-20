@@ -7,6 +7,7 @@ import com.codesupreme.sifarisqrupu.model.order.Order;
 import com.codesupreme.sifarisqrupu.model.user.User;
 import com.codesupreme.sifarisqrupu.service.impl.mototaxi.MotoTaxiCourierPushService;
 import com.codesupreme.sifarisqrupu.service.impl.mototaxi.MotoTaxiPricingService;
+import com.codesupreme.sifarisqrupu.social.OrderChatCleanup;
 import org.modelmapper.ModelMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,7 @@ public class MotoTaxiOrderDispatchService {
     private static final String NO_COURIER = "no_courier";
     private static final Set<String> ACTIVE_STATUSES = Set.of("to_customer", "on_the_way");
 
+    private final OrderChatCleanup orderChats;
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final ModelMapper modelMapper;
@@ -44,6 +46,7 @@ public class MotoTaxiOrderDispatchService {
     private final Object dispatchMutex = new Object();
 
     public MotoTaxiOrderDispatchService(
+            OrderChatCleanup orderChats,
             OrderRepository orderRepository,
             UserRepository userRepository,
             ModelMapper modelMapper,
@@ -53,6 +56,7 @@ public class MotoTaxiOrderDispatchService {
             @Value("${mototaxi.dispatch.search-timeout-seconds:300}") long searchTimeoutSeconds,
             @Value("${mototaxi.dispatch.offer-timeout-seconds:60}") long offerTimeoutSeconds
     ) {
+        this.orderChats = orderChats;
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.modelMapper = modelMapper;
@@ -327,6 +331,7 @@ public class MotoTaxiOrderDispatchService {
             }
 
             addCancelledCourier(order, courierId);
+            orderChats.close(orderId);
             order.setCourierId(null);
             order.setStatus(NO_COURIER);
             clearOfferState(order);
@@ -363,6 +368,7 @@ public class MotoTaxiOrderDispatchService {
 
             List<PushTarget> pendingTargets = collectActiveOfferTargets(order, null);
 
+            orderChats.close(orderId);
             order.setIsDisable(true);
             clearOfferState(order);
             orderRepository.save(order);

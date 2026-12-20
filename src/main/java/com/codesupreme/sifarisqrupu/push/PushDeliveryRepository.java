@@ -8,5 +8,12 @@ public interface PushDeliveryRepository extends JpaRepository<PushDelivery, Long
     long countByEventId(String eventId);
     boolean existsByEventIdAndDeviceId(String eventId, Long deviceId);
     List<PushDelivery> findTop100ByStateAndNextAttemptAtLessThanEqualOrderByIdAsc(String state, long now);
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("""
+        update PushDelivery d set d.state=:state, d.lastError=:error,
+        d.attempts=:attempts, d.nextAttemptAt=:nextTime where d.id=:id
+        """)
+    int updateOrderChatProgress(Long id, String state, String error, int attempts, long nextTime);
     long deleteByExpiresAtLessThan(long before);
 }

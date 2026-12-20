@@ -20,9 +20,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class SocialConversationTest {
     @Configuration @EntityScan(basePackageClasses={SocialSpace.class,User.class,Order.class,com.codesupreme.sifarisqrupu.push.PushDevice.class})
     @EnableJpaRepositories(basePackageClasses={SocialSpaceRepository.class,com.codesupreme.sifarisqrupu.dao.user.UserRepository.class,OrderRepository.class})
-    @Import({SocialService.class,SocialViews.class,SocialConversationService.class,SocialEventService.class,SocialDeliveryGuard.class}) static class Config {}
+    @Import({OrderChatCleanup.class,SocialService.class,SocialViews.class,SocialConversationService.class,SocialEventService.class,SocialDeliveryGuard.class}) static class Config {}
     @Autowired SocialConversationService conversations;@Autowired SocialService messages;@Autowired SocialEventService events;@Autowired EntityManager em;
     @Autowired SocialDeliveryGuard delivery;
+    @Autowired OrderChatCleanup cleanup;
+    @Autowired OrderRepository orders;
     User a,b,c;Order order;
     User add(String name){var u=User.builder().name(name).phoneNumber("0501234567").password("private").build();em.persist(u);return u;}
     @BeforeEach void setup(){a=add("A");b=add("B");c=add("C");order=Order.builder().customerId(a.getId()).courierId(b.getId()).status("to_customer").isDisable(false).build();em.persist(order);}
@@ -34,27 +36,84 @@ class SocialConversationTest {
         assertThrows(ResponseStatusException.class,()->conversations.send(c.getId(),id,send("Intruder")));
         assertEquals(1,((List<?>)conversations.feed(b.getId(),id,null,null,40).get("items")).size());
     }
+    private com.codesupreme.sifarisqrupu.service.impl.order.OrderServiceImpl orderService() {
+        return new com.codesupreme.sifarisqrupu.service.impl.order.OrderServiceImpl(cleanup, orders,
+                new org.modelmapper.ModelMapper(),
+                org.mockito.Mockito.mock(com.codesupreme.sifarisqrupu.service.impl.mototaxi.MotoTaxiPricingService.class));
+    }
+
     @Test void reassignmentRevokesOldCourierAndNewCourierGetsCleanConversation(){
-        long oldId=(Long)conversations.order(a.getId(),order.getId()).get("id");conversations.send(b.getId(),oldId,send("old"));
+        long oldId=(Long)conversations.order(a.getId(),order.getId()).get("id");
+        conversations.send(b.getId(),oldId,send("old"));
         conversations.send(a.getId(),oldId,send("customer"));
-        assertEquals(1L,conversations.unread(b.getId()).get("unread"));
-        order.setCourierId(c.getId());em.flush();
         assertEquals(0L,conversations.unread(b.getId()).get("unread"));
-        assertEquals(0L,conversations.unread(c.getId()).get("unread"));
-        assertEquals(1L,conversations.unread(a.getId()).get("unread"));
+        assertTrue(((List<?>)conversations.list(a.getId()).get("items")).isEmpty());
+        orderService().updateOrder(order.getId(), com.codesupreme.sifarisqrupu.dto.order.OrderDto.builder().courierId(c.getId()).build());
+        em.flush();
         assertThrows(ResponseStatusException.class,()->conversations.feed(b.getId(),oldId,null,null,40));
         long newId=(Long)conversations.order(c.getId(),order.getId()).get("id");assertNotEquals(oldId,newId);
         assertTrue(((List<?>)conversations.feed(c.getId(),newId,null,null,40).get("items")).isEmpty());
-        assertEquals(true,conversations.feed(a.getId(),oldId,null,null,40).get("readOnly"));
+        assertThrows(ResponseStatusException.class,()->conversations.feed(a.getId(),oldId,null,null,40));
         assertTrue(((List<?>)conversations.list(b.getId()).get("items")).isEmpty());
     }
-    @Test void personalBlockDoesNotPreventActiveOrderContactAndTerminalOrderIsReadonly(){
+
+    @Test void personalBlockDoesNotPreventActiveOrderContactAndTerminalOrderCannotReopen(){
         long direct=(Long)conversations.direct(a.getId(),b.getId()).get("id");conversations.block(a.getId(),b.getId(),true);
         assertThrows(ResponseStatusException.class,()->conversations.send(b.getId(),direct,send("blocked")));
         long active=(Long)conversations.order(a.getId(),order.getId()).get("id");assertNotNull(conversations.send(b.getId(),active,send("Yoldayam")).get("id"));
-        order.setStatus("completed");assertEquals(true,conversations.feed(a.getId(),active,null,null,40).get("readOnly"));
+        order.setStatus("completed");
+        assertThrows(ResponseStatusException.class,()->conversations.order(a.getId(),order.getId()));
+        assertThrows(ResponseStatusException.class,()->conversations.feed(a.getId(),active,null,null,40));
         assertThrows(ResponseStatusException.class,()->conversations.send(b.getId(),active,send("closed")));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"completed","cancelled","disabled"})
+    void onlyThisOrderIsErased(String status) {
+        Long buyer=a.getId(), courier=b.getId(), id=order.getId();
+        Long direct=(Long)conversations.direct(buyer,courier).get("id");
+        conversations.send(buyer,direct,send("Personal"));
+        Long room=(Long)conversations.order(buyer,id).get("id");
+        assertNotEquals(direct,room);
+        String image="https://i.ibb.co/example/test.jpg";
+        var photo=conversations.send(buyer,room,new SocialService.Send("image-1","",image,null));
+        assertEquals(image,conversations.message(courier,room,(Long)photo.get("id")).get("imageUrl"));
+        var preview=new com.codesupreme.sifarisqrupu.push.PushDelivery();
+        preview.setEventId("order-chat-"+photo.get("id"));preview.setDeviceId(77L);
+        preview.setAppCode("ELEHBER");preview.setState("SENT");preview.setPayload("preview");
+        em.persist(preview);
+        conversations.send(courier,room,send("Yoldayam"));
+        conversations.read(courier,room,1L);
+        assertEquals(1L,conversations.unread(courier).get("unread"));
+        assertEquals(0L,conversations.unread(buyer).get("unread"));
+        assertEquals(1,((List<?>)conversations.list(buyer).get("items")).size());
+        var service=orderService();
+        service.updateOrder(id,com.codesupreme.sifarisqrupu.dto.order.OrderDto.builder().status("on_the_way").build());
+        assertEquals(2,((List<?>)conversations.feed(buyer,room,null,null,40).get("items")).size());
+        var update=new com.codesupreme.sifarisqrupu.dto.order.OrderDto();
+        if(status.equals("disabled"))update.setIsDisable(true);else update.setStatus(status);
+        service.updateOrder(id,update);
+        em.flush();em.clear();
+        assertNull(em.find(SocialSpace.class,room));
+        assertNull(em.find(com.codesupreme.sifarisqrupu.push.PushDelivery.class,preview.getId()));
+        assertNull(em.find(SocialRead.class,room+"-"+courier));
+        assertTrue(messages.messages().findBySpaceIdAndIdGreaterThanOrderByIdAsc(room,0L,org.springframework.data.domain.PageRequest.of(0,10)).isEmpty());
+        assertEquals(1,((List<?>)conversations.feed(courier,direct,null,null,40).get("items")).size());
+        var next=Order.builder().customerId(buyer).courierId(courier).status("to_customer").isDisable(false).build();
+        em.persist(next);
+        Long fresh=(Long)conversations.order(buyer,next.getId()).get("id");
+        assertNotEquals(room,fresh);
+        assertTrue(((List<?>)conversations.feed(courier,fresh,null,null,40).get("items")).isEmpty());
+    }
+
+    @Test void noReplyEditOrDeleteInOrderChat() {
+        Long room=(Long)conversations.order(a.getId(),order.getId()).get("id");
+        Long id=(Long)conversations.send(a.getId(),room,send("Salam")).get("id");
+        assertThrows(ResponseStatusException.class,()->conversations.send(b.getId(),room,new SocialService.Send("reply","hey",null,id)));
+        assertThrows(ResponseStatusException.class,()->conversations.edit(a.getId(),room,id,"changed"));
+        assertThrows(ResponseStatusException.class,()->conversations.delete(a.getId(),room,id));
+    }
+
     @Test void scopedTestEventsNeverLeakToOtherAccounts(){
         b.setPhoneNumber("qa-eqa0123456789abcdef-1");em.flush();
         var created=events.create(b.getId(),new SocialEventService.Create("Moto görüş","",null,2),false);long id=(Long)created.get("id");
@@ -179,7 +238,7 @@ class SocialConversationTest {
         var orderRoom=conversations.order(a.getId(),order.getId());
         var orderMessage=conversations.send(a.getId(),(Long)orderRoom.get("id"),send("Order chat"));
         var orderData=Map.of("scope","social","conversationId",orderRoom.get("id").toString(),"messageSequence",orderMessage.get("sequence").toString());
-        assertFalse(delivery.allows(orderData,b.getId()));
+        assertTrue(delivery.allows(orderData,b.getId()));
         messages.mutePrivate(b.getId(),false);assertTrue(delivery.allows(data,b.getId()));assertTrue(delivery.allows(orderData,b.getId()));
         messages.mute(b.getId(),true);assertFalse(delivery.allows(globalData,b.getId()));assertTrue(delivery.allows(data,b.getId()));
     }

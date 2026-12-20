@@ -22,6 +22,7 @@ public class SocialSignals {
     @TransactionalEventListener
     public void changed(SocialChange event){
         var payload=new LinkedHashMap<String,Object>();payload.put("conversationId",event.spaceId());payload.put("messageId",event.messageId());payload.put("kind",event.kind());
+        if (event.orderId()!=null) payload.put("orderId",event.orderId());
         try{
             if(Set.of("GLOBAL","EVENT").contains(event.kind()))socket.convertAndSend("/topic/social-global",payload);
             else {socket.convertAndSendToUser("social:"+event.actor(),"/queue/social",payload);if(event.recipient()!=null)socket.convertAndSendToUser("social:"+event.recipient(),"/queue/social",payload);}
@@ -31,9 +32,11 @@ public class SocialSignals {
     }
     private void queue(SocialChange event){
         try{transaction.executeWithoutResult(status->{
-            var message=messages.findById(event.messageId()).orElse(null);
+            boolean orderChat = "ORDER".equals(event.kind());
+            var message=(orderChat ? messages.lockForOrderNotification(event.messageId())
+                    : messages.findById(event.messageId())).orElse(null);
             if(message==null||message.isDeleted()||!Objects.equals(message.getSpaceId(),event.spaceId()))return;
-            if(!"GLOBAL".equals(event.kind())&&event.recipient()!=null&&preferences.findById(event.recipient()).map(SocialPreference::isPrivateMuted).orElse(false))return;
+            if("DIRECT".equals(event.kind())&&event.recipient()!=null&&preferences.findById(event.recipient()).map(SocialPreference::isPrivateMuted).orElse(false))return;
             List<Long> recipients="GLOBAL".equals(event.kind())?preferences.findGlobalRecipientIds().stream().filter(id->!id.equals(event.actor())).toList():event.recipient()==null?List.of():List.of(event.recipient());
             String sender=message.isAdminSender()?"Admin":users.findById(message.getSenderId()).map(u->u.getName()).orElse("İstifadəçi");
             sender=preview(sender,60);if(sender.isBlank())sender="İstifadəçi";
@@ -44,7 +47,13 @@ public class SocialSignals {
             var data=new LinkedHashMap<String,Object>();data.put("scope","social");data.put("channel","social");data.put("event",event.kind().toLowerCase(Locale.ROOT));data.put("conversationId",event.spaceId());data.put("messageSequence",event.sequence());if(event.orderId()!=null)data.put("orderId",event.orderId());
             data.put("messageId",message.getId());data.put("senderName",sender);data.put("messageText",text);
             data.put("route","GLOBAL".equals(event.kind())?"/moto-taksi-chat":"/social/conversations/"+event.spaceId());
-            push.enqueue("ELEHBER",recipients,"GLOBAL".equals(event.kind())?"Moto Taksi Çat":sender,"GLOBAL".equals(event.kind())?sender+": "+text:text,data,3600,"social-message-"+event.messageId());
+            String title = switch (event.kind()) {
+                case "GLOBAL" -> "Moto Taksi Çat";
+                case "ORDER" -> "Sifariş #" + event.orderId() + " · " + sender;
+                default -> sender;
+            };
+            push.enqueue("ELEHBER",recipients,title,"GLOBAL".equals(event.kind())?sender+": "+text:text,data,3600,
+                    (orderChat ? "order-chat-" : "social-message-") + event.messageId());
         });}catch(RuntimeException e){log.warn("Social push could not be queued for message {}",event.messageId());}
     }
     static String preview(String value,int max){String clean=Objects.toString(value,"").replaceAll("\\s+"," ").trim();return clean.codePointCount(0,clean.length())>max?clean.substring(0,clean.offsetByCodePoints(0,max))+"…":clean;}

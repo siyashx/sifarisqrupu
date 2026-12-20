@@ -4,6 +4,7 @@ import com.codesupreme.sifarisqrupu.dao.order.OrderRepository;
 import com.codesupreme.sifarisqrupu.dto.order.OrderDto;
 import com.codesupreme.sifarisqrupu.model.order.Order;
 import com.codesupreme.sifarisqrupu.service.impl.mototaxi.MotoTaxiPricingService;
+import com.codesupreme.sifarisqrupu.social.OrderChatCleanup;
 import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
@@ -19,15 +20,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderServiceImpl {
 
+    private final OrderChatCleanup orderChats;
     private final OrderRepository orderRepository;
     private final ModelMapper modelMapper;
     private final MotoTaxiPricingService pricingService;
 
     public OrderServiceImpl(
+            OrderChatCleanup orderChats,
             OrderRepository orderRepository,
             ModelMapper modelMapper,
             MotoTaxiPricingService pricingService
     ) {
+        this.orderChats = orderChats;
         this.orderRepository = orderRepository;
         this.modelMapper = modelMapper;
         this.pricingService = pricingService;
@@ -79,9 +83,11 @@ public class OrderServiceImpl {
     //Update
     @Transactional
     public OrderDto updateOrder(Long orderId, OrderDto orderDto) {
-        Optional<Order> optional = orderRepository.findById(orderId);
+        Optional<Order> optional = orderRepository.findByIdForUpdate(orderId);
         if (optional.isPresent()) {
             Order order = optional.get();
+            Long previousCourier = order.getCourierId();
+            Long previousCustomer = order.getCustomerId();
             boolean pricingInputsChanged = false;
 
             // Dispatch-sensitive no_courier mutations must go through the
@@ -153,6 +159,13 @@ public class OrderServiceImpl {
                 ));
             }
 
+            if (Boolean.TRUE.equals(order.getIsDisable())
+                    || !Objects.equals(previousCourier, order.getCourierId())
+                    || !Objects.equals(previousCustomer, order.getCustomerId())
+                    || java.util.Set.of("completed", "cancelled", "canceled", "no_courier")
+                            .contains(Objects.toString(order.getStatus(), ""))) {
+                orderChats.close(orderId);
+            }
             order = orderRepository.save(order);
 
             return modelMapper.map(order, OrderDto.class);
@@ -161,10 +174,12 @@ public class OrderServiceImpl {
     }
 
     //Delete
+    @Transactional
     public Boolean deleteOrder(Long id) {
-        Optional<Order> optional = orderRepository.findById(id);
+        Optional<Order> optional = orderRepository.findByIdForUpdate(id);
         if (optional.isPresent()) {
             Order det = optional.get();
+            orderChats.close(id);
             orderRepository.delete(det);
             return true;
         }

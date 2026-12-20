@@ -39,7 +39,7 @@ public class SocialDeliveryGuard {
                 if(message==null||message.isDeleted()||!Objects.equals(message.getSpaceId(),s.getId())||message.getSequence()!=sequence)return false;
             }
             if("GLOBAL".equals(s.getKind()))return preferences.findById(userId).map(p->!p.isGlobalMuted()&&p.getGlobalReadSequence()<sequence).orElse(false);
-            if(preferences.findById(userId).map(SocialPreference::isPrivateMuted).orElse(false))return false;
+            if("DIRECT".equals(s.getKind())&&preferences.findById(userId).map(SocialPreference::isPrivateMuted).orElse(false))return false;
             if(reads.findBySpaceIdAndUserId(s.getId(),userId).map(SocialRead::getSequence).orElse(0L)>=sequence)return false;
             if(!Objects.equals(userId,s.getUserA())&&!Objects.equals(userId,s.getUserB()))return false;
             if("DIRECT".equals(s.getKind()))return !blocks.existsByOwnerIdAndTargetId(s.getUserA(),s.getUserB())&&!blocks.existsByOwnerIdAndTargetId(s.getUserB(),s.getUserA());

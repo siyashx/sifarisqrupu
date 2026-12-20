@@ -6,6 +6,9 @@ import org.springframework.data.repository.query.Param;
 public interface SocialMessageRepository extends JpaRepository<SocialMessage,Long> {
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<SocialMessage> findBySpaceIdAndSenderIdAndClientId(Long space,Long sender,String clientId);
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_READ)
+    @Query("select m from SocialMessage m where m.id=:id")
+    Optional<SocialMessage> lockForOrderNotification(@Param("id") Long id);
     List<SocialMessage> findBySpaceIdAndIdLessThanOrderByIdDesc(Long space,Long before,Pageable page);
     List<SocialMessage> findBySpaceIdAndIdGreaterThanOrderByIdAsc(Long space,Long after,Pageable page);
     Optional<SocialMessage> findFirstBySpaceIdOrderByIdDesc(Long space);

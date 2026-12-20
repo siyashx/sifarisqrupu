@@ -70,7 +70,9 @@ public class SocialService {
         if(request==null||request.clientId()==null||!request.clientId().matches("[A-Za-z0-9_-]{1,64}"))throw error(HttpStatus.BAD_REQUEST,"Göndərmə açarı düzgün deyil.");
         var s=spaces.lock(input.getId()).orElseThrow();em.refresh(s,LockModeType.PESSIMISTIC_WRITE);var retry=messages.findBySpaceIdAndSenderIdAndClientId(s.getId(),sender,request.clientId());if(retry.isPresent())return views.messages(List.of(retry.get())).get(0);
         var body=text(request.text());var image=image(request.imageUrl(),false);if(body.isEmpty()&&image.isEmpty()&&eventId==null)throw error(HttpStatus.BAD_REQUEST,"Mesaj yazın və ya şəkil seçin.");
-        if(!Set.of("GLOBAL","DIRECT").contains(s.getKind())&&!image.isEmpty())throw error(HttpStatus.BAD_REQUEST,"Şəkillər qlobal çatda göndərilir.");
+        if ("ORDER".equals(s.getKind()) && request.replyToId()!=null)
+            throw error(HttpStatus.BAD_REQUEST,"Sifariş çatında cavablandırma mümkün deyil.");
+        if(!Set.of("GLOBAL","DIRECT","ORDER").contains(s.getKind())&&!image.isEmpty())throw error(HttpStatus.BAD_REQUEST,"Şəkil göndərmək mümkün deyil.");
         if(!admin&&messages.countBySenderIdAndCreatedAtGreaterThan(sender,System.currentTimeMillis()-60_000)>=30)throw error(HttpStatus.TOO_MANY_REQUESTS,"Bir az gözləyib yenidən göndərin.");
         if(request.replyToId()!=null){var parent=messages.findById(request.replyToId()).orElseThrow(()->error(HttpStatus.BAD_REQUEST,"Cavab verilən mesaj tapılmadı."));if(!parent.getSpaceId().equals(s.getId())||parent.isDeleted())throw error(HttpStatus.BAD_REQUEST,"Bu mesaja cavab verilə bilməz.");}
         var m=new SocialMessage();m.setSpaceId(s.getId());m.setSenderId(sender);m.setAdminSender(admin);m.setClientId(request.clientId());m.setSequence(s.getSequence()+1);m.setText(body);m.setImageUrl(image);m.setReplyToId(request.replyToId());m.setEventId(eventId);m.setCreatedAt(System.currentTimeMillis());s.setSequence(m.getSequence());s.setUpdatedAt(m.getCreatedAt());messages.saveAndFlush(m);

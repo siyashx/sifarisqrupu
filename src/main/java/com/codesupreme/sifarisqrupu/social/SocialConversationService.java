@@ -43,17 +43,22 @@ public class SocialConversationService {
     @Transactional(readOnly=true)
     public Map<String,Object> unread(Long actor){
         social.user(actor);
-        return Map.of("privateMuted",social.privateMuted(actor),"unread",em.createQuery("select count(m) from SocialMessage m where m.deleted=false and m.senderId<>:actor and m.sequence>coalesce((select r.sequence from SocialRead r where r.spaceId=m.spaceId and r.userId=:actor),0) and m.spaceId in (select s.id from SocialSpace s where (s.userA=:actor or s.userB=:actor) and (s.kind='DIRECT' or (s.kind='ORDER' and exists(select o.id from Order o where o.id=s.orderId and o.customerId=s.userA and (s.userA=:actor or o.courierId=:actor)))))",Long.class).setParameter("actor",actor).getSingleResult());
+        return Map.of("privateMuted",social.privateMuted(actor),"unread",em.createQuery("select count(m) from SocialMessage m where m.deleted=false and m.senderId<>:actor and m.sequence>coalesce((select r.sequence from SocialRead r where r.spaceId=m.spaceId and r.userId=:actor),0) and m.spaceId in (select s.id from SocialSpace s where (s.userA=:actor or s.userB=:actor) and s.kind='DIRECT')",Long.class).setParameter("actor",actor).getSingleResult());
     }
     public Map<String,Object> direct(Long actor,Long other){social.user(actor);social.user(other);if(actor.equals(other))throw error(HttpStatus.BAD_REQUEST,"Özünüzə mesaj yaza bilməzsiniz.");social.lockUser(Math.min(actor,other));String key="D-"+Math.min(actor,other)+"-"+Math.max(actor,other);var s=social.spaces().findBySpaceKey(key).orElseGet(()->create(key,"DIRECT",actor,other,null));return describe(actor,s);}
-    public Map<String,Object> order(Long actor,Long orderId){social.user(actor);var o=orders.findByIdForUpdate(orderId).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Sifariş tapılmadı."));if(o.getCourierId()==null||o.getCustomerId()==null||!Objects.equals(actor,o.getCustomerId())&&!Objects.equals(actor,o.getCourierId()))throw error(HttpStatus.FORBIDDEN,"Sifarişin iştirakçısı deyilsiniz.");String key="O-"+orderId+"-"+o.getCourierId();var s=social.spaces().findBySpaceKey(key).orElseGet(()->create(key,"ORDER",o.getCustomerId(),o.getCourierId(),o));return describe(actor,s);}
+    public Map<String,Object> order(Long actor,Long orderId){social.user(actor);var o=orders.findByIdForUpdate(orderId).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Sifariş tapılmadı."));if(o.getCourierId()==null||o.getCustomerId()==null||!Objects.equals(actor,o.getCustomerId())&&!Objects.equals(actor,o.getCourierId()))throw error(HttpStatus.FORBIDDEN,"Sifarişin iştirakçısı deyilsiniz.");if(!active(o))throw error(HttpStatus.GONE,"Sifariş çatı bağlanıb.");
+        String key="O-"+orderId+"-"+o.getCourierId();var s=social.spaces().findBySpaceKey(key).orElseGet(()->create(key,"ORDER",o.getCustomerId(),o.getCourierId(),o));return describe(actor,s);}
     private SocialSpace create(String key,String kind,Long a,Long b,Order order){var s=new SocialSpace();s.setSpaceKey(key);s.setKind(kind);s.setUserA(a);s.setUserB(b);s.setUpdatedAt(System.currentTimeMillis());if(order!=null){s.setOrderId(order.getId());s.setCourierId(order.getCourierId());}return social.spaces().saveAndFlush(s);}
     SocialSpace require(Long actor,Long id,boolean writing){social.user(actor);var s=social.spaces().findById(id).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Söhbət tapılmadı."));if("GLOBAL".equals(s.getKind())||!Objects.equals(s.getUserA(),actor)&&!Objects.equals(s.getUserB(),actor))throw error(HttpStatus.FORBIDDEN,"Bu söhbətə girişiniz yoxdur.");if("ORDER".equals(s.getKind())){
         var o=orders.findById(s.getOrderId()).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Sifariş tapılmadı."));
-        if(!Objects.equals(o.getCustomerId(),s.getUserA())||Objects.equals(actor,s.getUserB())&&!Objects.equals(o.getCourierId(),actor))throw error(HttpStatus.FORBIDDEN,"Bu sifarişə girişiniz yoxdur.");
+        if(!active(o)||!Objects.equals(o.getCustomerId(),s.getUserA())||!Objects.equals(o.getCourierId(),s.getUserB()))throw error(HttpStatus.FORBIDDEN,"Bu sifarişə girişiniz yoxdur.");
     }if(writing){social.writable(actor);if(readOnly(s))throw error(HttpStatus.CONFLICT,"Bu söhbət yalnız oxumaq üçündür.");}return s;}
     boolean blocked(SocialSpace s){return "DIRECT".equals(s.getKind())&&(blocks.existsByOwnerIdAndTargetId(s.getUserA(),s.getUserB())||blocks.existsByOwnerIdAndTargetId(s.getUserB(),s.getUserA()));}
-    boolean readOnly(SocialSpace s){if("DIRECT".equals(s.getKind()))return blocked(s);var o=orders.findById(s.getOrderId()).orElse(null);return o==null||Boolean.TRUE.equals(o.getIsDisable())||!Objects.equals(s.getCourierId(),o.getCourierId())||!Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""));}
+    static boolean active(Order order) {
+        return order!=null && !Boolean.TRUE.equals(order.getIsDisable())
+                && Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(order.getStatus(),""));
+    }
+    boolean readOnly(SocialSpace s){if("DIRECT".equals(s.getKind()))return blocked(s);var o=orders.findById(s.getOrderId()).orElse(null);return !active(o)||!Objects.equals(s.getCourierId(),o.getCourierId());}
     Map<String,Object> describe(Long actor,SocialSpace s){var out=new LinkedHashMap<String,Object>();Long other=Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA();var u=social.users().findById(other).orElse(null);out.put("id",s.getId());out.put("kind",s.getKind());out.put("orderId",s.getOrderId());out.put("peer",u==null?Map.of("id",other,"name","İstifadəçi","photo",""):social.views().avatarProfile(u));out.put("readOnly",readOnly(s));out.put("blockedByMe",blocks.existsByOwnerIdAndTargetId(actor,other));out.put("peerReadSequence",reads.findBySpaceIdAndUserId(s.getId(),other).map(SocialRead::getSequence).orElse(0L));return out;}
     public Map<String,Object> feed(Long actor,Long id,Long before,Long after,int limit){var s=require(actor,id,false);var out=new LinkedHashMap<>(social.feed(s,before,after,limit));out.putAll(describe(actor,s));return out;}
     public Map<String,Object> send(Long actor,Long id,SocialService.Send request){var s=require(actor,id,true);if("ORDER".equals(s.getKind())){var locked=orders.findByIdForUpdate(s.getOrderId()).orElseThrow();social.refreshOrder(locked);s=require(actor,id,true);}else social.lockUser(Math.min(s.getUserA(),s.getUserB()));s=require(actor,id,true);return social.save(s,actor,false,request,null);}
@@ -68,8 +73,6 @@ public class SocialConversationService {
         var ids=spaces.stream().map(SocialSpace::getId).toList();
         var peers=spaces.stream().map(s->Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA()).distinct().toList();
         var people=new HashMap<Long,com.codesupreme.sifarisqrupu.model.user.User>();social.users().findAllById(peers).forEach(u->people.put(u.getId(),u));
-        var orderIds=spaces.stream().map(SocialSpace::getOrderId).filter(Objects::nonNull).distinct().toList();
-        var byOrder=new HashMap<Long,Order>();if(!orderIds.isEmpty())orders.findAllById(orderIds).forEach(o->byOrder.put(o.getId(),o));
         var related=blocks.related(actor,peers);var byMe=new HashSet<Long>();var blocked=new HashSet<Long>();
         for(var b:related){Long peer=Objects.equals(b.getOwnerId(),actor)?b.getTargetId():b.getOwnerId();blocked.add(peer);if(Objects.equals(b.getOwnerId(),actor))byMe.add(peer);}
         var peerRead=new HashMap<Long,Long>();for(var r:reads.findBySpaceIdIn(ids))if(!Objects.equals(r.getUserId(),actor))peerRead.put(r.getSpaceId(),r.getSequence());
@@ -78,10 +81,8 @@ public class SocialConversationService {
         // Actor can be the last sender; reuse its already-loaded profile for the batched view.
         people.put(actor,social.user(actor));
         for(var s:spaces){
-            Long peer=Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA();var o=byOrder.get(s.getOrderId());
-            boolean isOrder="ORDER".equals(s.getKind());
-            if(isOrder&&(o==null||!Objects.equals(o.getCustomerId(),s.getUserA())||Objects.equals(actor,s.getUserB())&&!Objects.equals(o.getCourierId(),actor)))continue;
-            boolean readOnly=isOrder?(Boolean.TRUE.equals(o.getIsDisable())||!Objects.equals(s.getCourierId(),o.getCourierId())||!Set.of("to_customer","on_the_way","arrived").contains(Objects.toString(o.getStatus(),""))):blocked.contains(peer);
+            Long peer=Objects.equals(actor,s.getUserA())?s.getUserB():s.getUserA();
+            boolean readOnly=blocked.contains(peer);
             var row=new LinkedHashMap<String,Object>();row.put("id",s.getId());row.put("kind",s.getKind());row.put("orderId",s.getOrderId());row.put("updatedAt",s.getUpdatedAt());
             row.put("peer",people.containsKey(peer)?social.views().avatarProfile(people.get(peer)):Map.of("id",peer,"name","İstifadəçi","photo",""));
             row.put("readOnly",readOnly);row.put("blockedByMe",byMe.contains(peer));row.put("peerReadSequence",peerRead.getOrDefault(s.getId(),0L));
@@ -89,7 +90,7 @@ public class SocialConversationService {
         }
         var last=spaces.get(spaces.size()-1);result.put("nextBeforeUpdatedAt",last.getUpdatedAt());result.put("nextBeforeId",last.getId());return result;
     }
-    public Map<String,Object> read(Long actor,Long id,long sequence){var s=require(actor,id,false);social.spaces().lock(s.getId()).orElseThrow();String key=id+"-"+actor;var read=reads.findById(key).orElseGet(()->{var r=new SocialRead();r.setId(key);r.setSpaceId(id);r.setUserId(actor);return r;});long previous=read.getSequence();read.setSequence(Math.max(previous,Math.min(s.getSequence(),Math.max(0,sequence))));reads.save(read);if(read.getSequence()>previous)social.events().publishEvent(new SocialChange(id,null,"READ",actor,Objects.equals(s.getUserA(),actor)?s.getUserB():s.getUserA(),s.getOrderId()));return Map.of("ok",true);}
+    public Map<String,Object> read(Long actor,Long id,long sequence){var s=require(actor,id,false);social.spaces().lock(s.getId()).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Söhbət tapılmadı."));String key=id+"-"+actor;var read=reads.findById(key).orElseGet(()->{var r=new SocialRead();r.setId(key);r.setSpaceId(id);r.setUserId(actor);return r;});long previous=read.getSequence();read.setSequence(Math.max(previous,Math.min(s.getSequence(),Math.max(0,sequence))));reads.save(read);if(read.getSequence()>previous)social.events().publishEvent(new SocialChange(id,null,"READ",actor,Objects.equals(s.getUserA(),actor)?s.getUserB():s.getUserA(),s.getOrderId()));return Map.of("ok",true);}
     private SocialMessage messageIn(Long id,Long messageId){
         var m=social.messages().findById(messageId).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Mesaj tapılmadı."));
         if(!Objects.equals(m.getSpaceId(),id))throw error(HttpStatus.NOT_FOUND,"Mesaj tapılmadı.");return m;

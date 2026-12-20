@@ -136,8 +136,18 @@ public class FcmPushService {
                 stage,error.getMostSpecificCause().getClass().getSimpleName());
         }
     }
+    private void saveDeliveryProgress(PushDelivery delivery) {
+        // Completion can remove an order preview while Firebase is responding.
+        // UPDATE only: never merge a detached row back into a closed order.
+        if (delivery.getEventId()!=null && delivery.getEventId().startsWith("order-chat-")) {
+            deliveries.updateOrderChatProgress(delivery.getId(),delivery.getState(),
+                    delivery.getLastError(),delivery.getAttempts(),delivery.getNextAttemptAt());
+        } else {
+            deliveries.save(delivery);
+        }
+    }
     private void expire(PushDelivery delivery,String reason) {
-        delivery.setState("EXPIRED");delivery.setLastError(reason);deliveries.save(delivery);
+        delivery.setState("EXPIRED");delivery.setLastError(reason);saveDeliveryProgress(delivery);
         if(isLottery(delivery)) log.info("FCM lottery skipped. eventId={}, deliveryId={}, app={}, deviceId={}, reason={}",
             delivery.getEventId(),delivery.getId(),delivery.getAppCode(),delivery.getDeviceId(),reason);
     }
@@ -204,7 +214,7 @@ public class FcmPushService {
                     delivery.getId(),delivery.getAppCode(),device.getPlatform(),device.getId(),
                     delivery.getLastError(),delivery.getState(),delivery.getEventId(),safeFailureReason(error,device,delivery));
             }
-            deliveries.save(delivery);
+            saveDeliveryProgress(delivery);
             // Firebase acceptance is distinct from receipt/display on a phone.
             // Created broadcasts can have thousands of rows: log the time-
             // sensitive invitation/result path, without tokens or message text.
@@ -216,9 +226,10 @@ public class FcmPushService {
 
     private static String iosSound(String appCode, Map<String,String> data) {
         if("ELEHBER".equals(appCode)&&"social".equals(data.get("scope"))&&"event_created".equals(data.get("event")))return "social_event.caf";
+        if ("ELEHBER".equals(appCode) && "social".equals(data.get("scope")) && "order".equals(data.get("event"))) return "order_chat.caf";
         // Mirror each Android app's channel mapping using bundled Apple sounds.
         if ("ELEHBER".equals(appCode) && !"mototaxi".equals(data.get("scope")) &&
-            (("social".equals(data.get("scope")) && Set.of("global","direct","order").contains(data.getOrDefault("event",""))) ||
+            (("social".equals(data.get("scope")) && Set.of("global","direct").contains(data.getOrDefault("event",""))) ||
              "mototaxi_chat".equals(data.get("scope")) || "moto_chat".equals(data.get("channel")))) return "moto_chat.caf";
         if(Set.of("ELEHBER","ZAKAZ").contains(appCode) && ("pairing".equals(data.get("scope"))||"pairing".equals(data.get("channel")))) return "pairing_notify.caf";
         if (Set.of("ELEHBER","ZAKAZ").contains(appCode) && "won".equals(data.get("event")) &&
