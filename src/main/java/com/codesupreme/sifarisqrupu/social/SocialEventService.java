@@ -47,13 +47,6 @@ public class SocialEventService {
         social.events().publishEvent(new SocialEventChange(e.getId(),actor,true,false));return detail(actor,e.getId());
     }
     private void visible(SocialEvent e,Long actor){if(e.getTestViewerId()!=null&&!Objects.equals(e.getTestViewerId(),actor)&&!Objects.equals(e.getOwnerId(),actor)&&!Objects.equals(actor,0L))throw error(HttpStatus.NOT_FOUND,"Tədbir tapılmadı.");}
-    public Map<String,Object> createTest(Long owner,String title,Integer cap){
-        var user=social.user(owner);
-        if(!Objects.toString(user.getPhoneNumber(),"").matches("qa-eqa[0-9a-f]{16}-1"))throw error(HttpStatus.BAD_REQUEST,"Sınaq profili tələb olunur.");
-        if(!List.of("Çay içirəm","Moto görüş","Kofe fasiləsi").contains(title)||cap!=null&&(cap<2||cap>100))throw error(HttpStatus.BAD_REQUEST,"Sınaq seçimi yanlışdır.");
-        var e=new SocialEvent();e.setOwnerId(owner);e.setTitle("[SINAQ] "+title);e.setPlace("Yalnız test hesabı · real görüş deyil");e.setStartsAt(System.currentTimeMillis()+3600000);e.setEndsAt(System.currentTimeMillis()+86400000);e.setStatus("ACTIVE");e.setMaxParticipants(cap);e.setTestViewerId(1L);events.saveAndFlush(e);addMember(owner,e);
-        social.events().publishEvent(new SocialEventChange(e.getId(),owner,true,false));return detail(1L,e.getId());
-    }
     private void addMember(Long actor,SocialEvent e){String key=e.getId()+"-"+actor;if(members.existsById(key))return;var m=new SocialMember();m.setId(key);m.setEventId(e.getId());m.setUserId(actor);m.setJoinedAt(System.currentTimeMillis());members.saveAndFlush(m);}
     public Map<String,Object> list(Long actor,Long before,boolean admin){return list(actor,before,admin,false);}
     public Map<String,Object> list(Long actor,Long before,boolean admin,boolean mine){
