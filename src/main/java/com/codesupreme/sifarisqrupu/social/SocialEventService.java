@@ -46,6 +46,14 @@ public class SocialEventService {
         if(!admin)addMember(actor,e);
         social.events().publishEvent(new SocialEventChange(e.getId(),actor,true,false));return detail(actor,e.getId());
     }
+    private void visible(SocialEvent e,Long actor){if(e.getTestViewerId()!=null&&!Objects.equals(e.getTestViewerId(),actor)&&!Objects.equals(e.getOwnerId(),actor)&&!Objects.equals(actor,0L))throw error(HttpStatus.NOT_FOUND,"Tədbir tapılmadı.");}
+    public Map<String,Object> createTest(Long owner,String title,Integer cap){
+        var user=social.user(owner);
+        if(!Objects.toString(user.getPhoneNumber(),"").matches("qa-eqa[0-9a-f]{16}-1"))throw error(HttpStatus.BAD_REQUEST,"Sınaq profili tələb olunur.");
+        if(!List.of("Çay içirəm","Moto görüş","Kofe fasiləsi").contains(title)||cap!=null&&(cap<2||cap>100))throw error(HttpStatus.BAD_REQUEST,"Sınaq seçimi yanlışdır.");
+        var e=new SocialEvent();e.setOwnerId(owner);e.setTitle("[SINAQ] "+title);e.setPlace("Yalnız test hesabı · real görüş deyil");e.setStartsAt(System.currentTimeMillis()+3600000);e.setEndsAt(System.currentTimeMillis()+86400000);e.setStatus("ACTIVE");e.setMaxParticipants(cap);e.setTestViewerId(1L);events.saveAndFlush(e);addMember(owner,e);
+        social.events().publishEvent(new SocialEventChange(e.getId(),owner,true,false));return detail(1L,e.getId());
+    }
     private void addMember(Long actor,SocialEvent e){String key=e.getId()+"-"+actor;if(members.existsById(key))return;var m=new SocialMember();m.setId(key);m.setEventId(e.getId());m.setUserId(actor);m.setJoinedAt(System.currentTimeMillis());members.saveAndFlush(m);}
     public Map<String,Object> list(Long actor,Long before,boolean admin){return list(actor,before,admin,false);}
     public Map<String,Object> list(Long actor,Long before,boolean admin,boolean mine){
@@ -58,31 +66,32 @@ public class SocialEventService {
         var out=new LinkedHashMap<String,Object>();out.put("items",items);out.put("hasMore",more);out.put("nextBeforeId",rows.isEmpty()?null:rows.get(rows.size()-1).getId());return out;
     }
     public Map<String,Object> detail(Long actor,Long id){
-        var e=event(id);boolean manage=Objects.equals(actor,e.getOwnerId()),joined=manage||members.existsByEventIdAndUserId(id,actor);
+        var e=event(id);visible(e,actor);boolean manage=Objects.equals(actor,e.getOwnerId()),joined=manage||members.existsByEventIdAndUserId(id,actor);
         var out=summary(e,members.countByEventId(id));out.put("joined",joined);out.put("canManage",manage);out.put("viewerId",actor);out.put("unread",!manage&&!reads.existsByEventIdAndUserId(id,actor));
         var membership=members.findByEventIdOrderByJoinedAtAsc(id);var people=social.users().findAllById(membership.stream().map(SocialMember::getUserId).toList());var participants=new ArrayList<Map<String,Object>>();
         for(var u:people){var p=new LinkedHashMap<>(social.views().profile(u));if(joined&&!Objects.equals(u.getId(),actor))p.put("phone",Objects.toString(u.getPhoneNumber(),""));participants.add(p);}out.put("participants",participants);return out;
     }
     public Map<String,Object> unread(Long actor){social.user(actor);return Map.of("unread",events.unread(actor,System.currentTimeMillis()),"eventsMuted",social.preference(actor).isEventsMuted());}
     public Map<String,Object> mute(Long actor,boolean muted){social.user(actor);social.lockUser(actor);social.preference(actor).setEventsMuted(muted);return unread(actor);}
-    public Map<String,Object> read(Long actor,Long id){social.user(actor);event(id);social.lockUser(actor);String key=id+"-"+actor;if(!reads.existsById(key)){var r=new SocialEventRead();r.setId(key);r.setEventId(id);r.setUserId(actor);reads.saveAndFlush(r);social.events().publishEvent(new SocialEventChange(id,actor,false,true));}return unread(actor);}
+    public Map<String,Object> read(Long actor,Long id){social.user(actor);visible(event(id),actor);social.lockUser(actor);String key=id+"-"+actor;if(!reads.existsById(key)){var r=new SocialEventRead();r.setId(key);r.setEventId(id);r.setUserId(actor);reads.saveAndFlush(r);social.events().publishEvent(new SocialEventChange(id,actor,false,true));}return unread(actor);}
     public Map<String,Object> join(Long actor,Long id){
         social.writable(actor);var e=events.lock(id).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Tədbir tapılmadı."));
-        if(!active(e))throw error(HttpStatus.CONFLICT,"Tədbir bitib.");
+        visible(e,actor);if(!active(e))throw error(HttpStatus.CONFLICT,"Tədbir bitib.");
         if(members.existsByEventIdAndUserId(id,actor))return detail(actor,id);
         if(e.getMaxParticipants()!=null&&members.countByEventId(id)>=e.getMaxParticipants())throw error(HttpStatus.CONFLICT,"Tədbir doludur.");
         addMember(actor,e);changed(e,actor);return detail(actor,id);
     }
-    public Map<String,Object> leave(Long actor,Long id){social.user(actor);var e=events.lock(id).orElseThrow();if(Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.CONFLICT,"Təşkilatçı tədbiri bitirə bilər.");members.deleteById(id+"-"+actor);changed(e,actor);return detail(actor,id);}
-    public Map<String,Object> finish(Long actor,Long id,boolean admin){if(!admin)social.user(actor);var e=events.lock(id).orElseThrow();if(!admin&&!Objects.equals(actor,e.getOwnerId()))throw error(HttpStatus.FORBIDDEN,"Tədbiri yalnız təşkilatçı bitirə bilər.");e.setStatus("FINISHED");changed(e,actor);return detail(actor,id);}
+    public Map<String,Object> leave(Long actor,Long id){social.user(actor);var e=events.lock(id).orElseThrow();visible(e,actor);if(Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.CONFLICT,"Təşkilatçı tədbiri bitirə bilər.");members.deleteById(id+"-"+actor);changed(e,actor);return detail(actor,id);}
+    public Map<String,Object> finish(Long actor,Long id,boolean admin){if(!admin)social.user(actor);var e=events.lock(id).orElseThrow();if(!admin)visible(e,actor);if(!admin&&!Objects.equals(actor,e.getOwnerId()))throw error(HttpStatus.FORBIDDEN,"Tədbiri yalnız təşkilatçı bitirə bilər.");e.setStatus("FINISHED");changed(e,actor);return detail(actor,id);}
     public Map<String,Object> share(Long actor,Long id,boolean admin){
         if(!admin){social.writable(actor);social.lockUser(actor);}
-        var e=events.lock(id).orElseThrow();if(!admin&&!Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.FORBIDDEN,"Tədbiri yalnız təşkilatçı paylaşa bilər.");if(!active(e))throw error(HttpStatus.CONFLICT,"Tədbir bitib.");
+        var e=events.lock(id).orElseThrow();if(!admin)visible(e,actor);if(!admin&&!Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.FORBIDDEN,"Tədbiri yalnız təşkilatçı paylaşa bilər.");visible(e,actor);if(!active(e))throw error(HttpStatus.CONFLICT,"Tədbir bitib.");
+        if(e.getTestViewerId()!=null)throw error(HttpStatus.FORBIDDEN,"Sınaq tədbiri ümumi çata paylaşıla bilməz.");
         long start=LocalDate.now(ZoneId.of("Asia/Baku")).atStartOfDay(ZoneId.of("Asia/Baku")).toInstant().toEpochMilli();
         if(!admin&&em.createQuery("select count(m) from SocialMessage m where m.senderId=:actor and m.adminSender=false and m.eventId is not null and m.createdAt>=:start",Long.class).setParameter("actor",actor).setParameter("start",start).getSingleResult()>=5)throw error(HttpStatus.TOO_MANY_REQUESTS,"Bu gün üçün paylaşım həddi dolub.");
         var result=social.save(social.globalSpace(),admin?0L:actor,admin,new SocialService.Send("event-"+id+"-"+UUID.randomUUID(),"",null,null),id);e.setSharedMessageId((Long)result.get("id"));return result;
     }
-    private void changed(SocialEvent e,Long actor){social.events().publishEvent(new SocialChange(social.globalSpace().getId(),e.getSharedMessageId(),"EVENT",actor,null,null));social.events().publishEvent(new SocialEventChange(e.getId(),actor,false,false));}
+    private void changed(SocialEvent e,Long actor){if(e.getTestViewerId()==null)social.events().publishEvent(new SocialChange(social.globalSpace().getId(),e.getSharedMessageId(),"EVENT",actor,null,null));social.events().publishEvent(new SocialEventChange(e.getId(),actor,false,false));}
     public Map<String,Object> templates(boolean admin){
         var all=templates.findAll();var list=admin?all:all.stream().filter(SocialTemplate::isActive).toList();var items=new ArrayList<Map<String,Object>>();var names=new HashSet<String>();all.forEach(t->names.add(t.getTitle()));
         for(var t:list){items.add(Map.of("id",t.getId(),"title",t.getTitle(),"active",t.isActive()));names.add(t.getTitle());}

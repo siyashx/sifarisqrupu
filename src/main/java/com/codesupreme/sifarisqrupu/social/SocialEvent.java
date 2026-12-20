@@ -10,4 +10,5 @@ public class SocialEvent {
     @Column(nullable=false,length=12) private String status;
     private Long sharedMessageId;
     private Integer maxParticipants;
+    private Long testViewerId;
 }

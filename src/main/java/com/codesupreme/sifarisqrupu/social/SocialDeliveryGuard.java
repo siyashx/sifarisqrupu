@@ -16,7 +16,7 @@ public class SocialDeliveryGuard {
         try{
             if("event_created".equals(data.get("event"))){
                 var e=events.findById(Long.valueOf(data.get("socialEventId"))).orElse(null);
-                return e!=null&&SocialEventService.active(e)&&!Objects.equals(e.getOwnerId(),userId)&&!preferences.findById(userId).map(SocialPreference::isEventsMuted).orElse(false)&&!eventReads.existsByEventIdAndUserId(e.getId(),userId);
+                return e!=null&&(e.getTestViewerId()==null||Objects.equals(e.getTestViewerId(),userId))&&SocialEventService.active(e)&&!Objects.equals(e.getOwnerId(),userId)&&!preferences.findById(userId).map(SocialPreference::isEventsMuted).orElse(false)&&!eventReads.existsByEventIdAndUserId(e.getId(),userId);
             }
             var s=spaces.findById(Long.valueOf(data.get("conversationId"))).orElse(null);if(s==null)return false;
             long sequence=Long.parseLong(data.getOrDefault("messageSequence","0"));if(sequence<=0)return false;

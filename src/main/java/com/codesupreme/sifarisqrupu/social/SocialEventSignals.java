@@ -20,12 +20,12 @@ import java.util.concurrent.*;
  @jakarta.annotation.PreDestroy public void close(){worker.shutdownNow();}
  @TransactionalEventListener public void changed(SocialEventChange change){
   var data=Map.<String,Object>of("eventId",change.eventId(),"kind",change.read()?"EVENT_READ":change.created()?"EVENT_CREATED":"EVENT_CHANGED");
-  try{if(change.read())socket.convertAndSendToUser("social:"+change.actor(),"/queue/social",data);else socket.convertAndSend("/topic/social-events",data);}catch(RuntimeException e){log.warn("Event realtime invalidation failed for {}",change.eventId());}
+  try{if(change.read())socket.convertAndSendToUser("social:"+change.actor(),"/queue/social",data);else {var event=events.findById(change.eventId()).orElse(null);if(event!=null&&event.getTestViewerId()!=null)socket.convertAndSendToUser("social:"+event.getTestViewerId(),"/queue/social",data);else socket.convertAndSend("/topic/social-events",data);}}catch(RuntimeException e){log.warn("Event realtime invalidation failed for {}",change.eventId());}
   if(!change.created())return;
   try{worker.execute(()->{
    try{transaction.executeWithoutResult(status->{
     var e=events.findById(change.eventId()).orElse(null);if(e==null||!SocialEventService.active(e))return;
-    var recipients=em.createQuery(RECIPIENT_QUERY,Long.class).setParameter("actor",change.actor()).getResultList();
+    var recipients=e.getTestViewerId()!=null?List.of(e.getTestViewerId()):em.createQuery(RECIPIENT_QUERY,Long.class).setParameter("actor",change.actor()).getResultList();
     push.enqueue("ELEHBER",recipients,"Yeni tədbir",e.getTitle(),Map.of("scope","social","channel","social_events","event","event_created","socialEventId",e.getId(),"route","/social/events/"+e.getId()),3600,"social-event-created-"+e.getId());
    });}catch(RuntimeException e){log.warn("Event push queue failed for {}",change.eventId());}
   });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}

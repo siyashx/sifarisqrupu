@@ -55,6 +55,17 @@ class SocialConversationTest {
         order.setStatus("completed");assertEquals(true,conversations.feed(a.getId(),active,null,null,40).get("readOnly"));
         assertThrows(ResponseStatusException.class,()->conversations.send(b.getId(),active,send("closed")));
     }
+    @Test void scopedTestEventsNeverLeakToOtherAccounts(){
+        b.setPhoneNumber("qa-eqa0123456789abcdef-1");em.flush();
+        var created=events.createTest(b.getId(),"Moto görüş",2);long id=(Long)created.get("id");
+        var e=em.find(SocialEvent.class,id);e.setTestViewerId(a.getId());em.flush();
+        assertEquals(1L,events.unread(a.getId()).get("unread"));assertEquals(0L,events.unread(c.getId()).get("unread"));
+        assertTrue(((List<?>)events.list(c.getId(),null,false,false).get("items")).isEmpty());
+        assertThrows(ResponseStatusException.class,()->events.detail(c.getId(),id));assertThrows(ResponseStatusException.class,()->events.join(c.getId(),id));assertThrows(ResponseStatusException.class,()->events.read(c.getId(),id));
+        var data=Map.of("event","event_created","socialEventId",""+id);assertFalse(delivery.allows(data,c.getId()));assertTrue(delivery.allows(data,a.getId()));
+        events.join(a.getId(),id);assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));events.read(a.getId(),id);assertEquals(0L,events.unread(a.getId()).get("unread"));
+        assertThrows(ResponseStatusException.class,()->events.share(b.getId(),id,false));assertThrows(ResponseStatusException.class,()->events.createTest(c.getId(),"Moto görüş",2));
+    }
     @Test void eventJoinAndShareAreIdempotentAndPhonesRequireMembership(){
         var created=events.create(a.getId(),new SocialEventService.Create("Çay içirəm", "Bakı",System.currentTimeMillis()),false);long id=(Long)created.get("id");
         var outsider=events.detail(c.getId(),id);assertFalse(outsider.toString().contains("0501234567"));
