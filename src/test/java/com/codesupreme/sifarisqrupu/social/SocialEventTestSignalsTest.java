@@ -12,6 +12,7 @@ class SocialEventTestSignalsTest {
   var socket=mock(SimpMessagingTemplate.class);var repo=mock(SocialEventRepository.class);var push=mock(FcmPushService.class);var tx=mock(PlatformTransactionManager.class);
   when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
   var event=new SocialEvent();event.setId(9L);event.setOwnerId(77L);event.setTestViewerId(1L);event.setStatus("ACTIVE");event.setEndsAt(System.currentTimeMillis()+60000);event.setTitle("[SINAQ] Moto görüş");when(repo.findById(9L)).thenReturn(Optional.of(event));
+  org.junit.jupiter.api.Assertions.assertTrue(SocialEventService.active(event));
   var signals=new SocialEventSignals(socket,repo,push,tx);
   try {
    signals.changed(new SocialEventChange(9L,77L,true,false));
