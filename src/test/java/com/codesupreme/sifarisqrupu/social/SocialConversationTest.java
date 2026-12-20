@@ -66,6 +66,18 @@ class SocialConversationTest {
         events.join(a.getId(),id);assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));events.read(a.getId(),id);assertEquals(0L,events.unread(a.getId()).get("unread"));
         assertThrows(ResponseStatusException.class,()->events.share(b.getId(),id,false));assertThrows(ResponseStatusException.class,()->events.createTest(c.getId(),"Moto görüş",2));
     }
+    @Test void onlyEventCreatorCanRemoveOthersAndCapacityIsReleased(){
+        long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null,2),false).get("id");events.join(b.getId(),id);
+        assertThrows(ResponseStatusException.class,()->events.removeParticipant(b.getId(),id,a.getId()));
+        assertThrows(ResponseStatusException.class,()->events.removeParticipant(c.getId(),id,b.getId()));
+        assertThrows(ResponseStatusException.class,()->events.removeParticipant(a.getId(),id,a.getId()));
+        assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));
+        var result=events.removeParticipant(a.getId(),id,b.getId());assertEquals(1L,result.get("participantCount"));assertEquals(false,result.get("full"));
+        var removed=events.detail(b.getId(),id);assertEquals(false,removed.get("joined"));assertFalse(removed.toString().contains("0501234567"));
+        assertEquals(1L,events.removeParticipant(a.getId(),id,b.getId()).get("participantCount"));
+        events.join(c.getId(),id);assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));
+        events.finish(a.getId(),id,false);assertThrows(ResponseStatusException.class,()->events.removeParticipant(a.getId(),id,c.getId()));
+    }
     @Test void eventJoinAndShareAreIdempotentAndPhonesRequireMembership(){
         var created=events.create(a.getId(),new SocialEventService.Create("Çay içirəm", "Bakı",System.currentTimeMillis()),false);long id=(Long)created.get("id");
         var outsider=events.detail(c.getId(),id);assertFalse(outsider.toString().contains("0501234567"));

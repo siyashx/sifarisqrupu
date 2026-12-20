@@ -12,6 +12,7 @@ public class SocialEventController {
     @PostMapping("/events")public Map<String,Object> create(@RequestHeader("Authorization")String key,@RequestBody SocialEventService.Create body){return service.create(auth.requireUser(key).getId(),body,false);}
     @PostMapping("/events/{id}/join")public Map<String,Object> join(@RequestHeader("Authorization")String key,@PathVariable Long id){return service.join(auth.requireUser(key).getId(),id);}
     @PostMapping("/events/{id}/leave")public Map<String,Object> leave(@RequestHeader("Authorization")String key,@PathVariable Long id){return service.leave(auth.requireUser(key).getId(),id);}
+    @DeleteMapping("/events/{id}/participants/{participantId}")public Map<String,Object> removeParticipant(@RequestHeader("Authorization")String key,@PathVariable Long id,@PathVariable Long participantId){return service.removeParticipant(auth.requireUser(key).getId(),id,participantId);}
     @PostMapping("/events/{id}/share")public Map<String,Object> share(@RequestHeader("Authorization")String key,@PathVariable Long id){return service.share(auth.requireUser(key).getId(),id,false);}
     @PostMapping("/events/{id}/finish")public Map<String,Object> finish(@RequestHeader("Authorization")String key,@PathVariable Long id){return service.finish(auth.requireUser(key).getId(),id,false);}
     @GetMapping("/templates")public Map<String,Object> templates(@RequestHeader("Authorization")String key){auth.requireUser(key);return service.templates(false);}

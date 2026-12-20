@@ -82,6 +82,15 @@ public class SocialEventService {
         addMember(actor,e);changed(e,actor);return detail(actor,id);
     }
     public Map<String,Object> leave(Long actor,Long id){social.user(actor);var e=events.lock(id).orElseThrow();visible(e,actor);if(Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.CONFLICT,"Təşkilatçı tədbiri bitirə bilər.");members.deleteById(id+"-"+actor);changed(e,actor);return detail(actor,id);}
+    public Map<String,Object> removeParticipant(Long actor,Long id,Long participant){
+        social.user(actor);var e=events.lock(id).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Tədbir tapılmadı."));visible(e,actor);
+        if(!Objects.equals(actor,e.getOwnerId()))throw error(HttpStatus.FORBIDDEN,"İştirakçını yalnız təşkilatçı çıxara bilər.");
+        if(!active(e))throw error(HttpStatus.CONFLICT,"Tədbir bitib.");
+        if(Objects.equals(participant,e.getOwnerId()))throw error(HttpStatus.BAD_REQUEST,"Təşkilatçı tədbirdən çıxarıla bilməz.");
+        String key=id+"-"+participant;
+        if(members.existsById(key)){members.deleteById(key);members.flush();changed(e,actor);}
+        return detail(actor,id);
+    }
     public Map<String,Object> finish(Long actor,Long id,boolean admin){if(!admin)social.user(actor);var e=events.lock(id).orElseThrow();if(!admin)visible(e,actor);if(!admin&&!Objects.equals(actor,e.getOwnerId()))throw error(HttpStatus.FORBIDDEN,"Tədbiri yalnız təşkilatçı bitirə bilər.");e.setStatus("FINISHED");changed(e,actor);return detail(actor,id);}
     public Map<String,Object> share(Long actor,Long id,boolean admin){
         if(!admin){social.writable(actor);social.lockUser(actor);}
