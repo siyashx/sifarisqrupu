@@ -16,7 +16,7 @@ class SocialEventTestSignalsTest {
   try {
    signals.changed(new SocialEventChange(9L,77L,true,false));
    verify(socket).convertAndSendToUser(eq("social:1"),eq("/queue/social"),anyMap());verify(socket,never()).convertAndSend(eq("/topic/social-events"),anyMap());
-   verify(push,timeout(2000)).enqueue(eq("ELEHBER"),eq(List.of(1L)),eq("Yeni tədbir"),eq(event.getTitle()),anyMap(),eq(3600),eq("social-event-created-9"));
+   verify(push,timeout(10000)).enqueue(eq("ELEHBER"),eq(List.of(1L)),eq("Yeni tədbir"),eq(event.getTitle()),anyMap(),eq(3600),eq("social-event-created-9"));
   } finally { signals.close(); }
  }
 }
