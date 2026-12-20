@@ -88,7 +88,7 @@ public class SocialEventService {
         if(!active(e))throw error(HttpStatus.CONFLICT,"Tədbir bitib.");
         if(Objects.equals(participant,e.getOwnerId()))throw error(HttpStatus.BAD_REQUEST,"Təşkilatçı tədbirdən çıxarıla bilməz.");
         String key=id+"-"+participant;
-        if(members.existsById(key)){members.deleteById(key);members.flush();changed(e,actor);}
+        if(members.existsById(key)){members.deleteById(key);members.flush();changed(e,actor);social.events().publishEvent(new SocialEventRemoved(id,participant,"social-event-removed-"+id+"-"+UUID.randomUUID()));}
         return detail(actor,id);
     }
     public Map<String,Object> finish(Long actor,Long id,boolean admin){if(!admin)social.user(actor);var e=events.lock(id).orElseThrow();if(!admin)visible(e,actor);if(!admin&&!Objects.equals(actor,e.getOwnerId()))throw error(HttpStatus.FORBIDDEN,"Tədbiri yalnız təşkilatçı bitirə bilər.");e.setStatus("FINISHED");changed(e,actor);return detail(actor,id);}

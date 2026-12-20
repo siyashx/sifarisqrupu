@@ -69,6 +69,20 @@ class SocialEventTestSignalsTest {
   service.leave(2L,9L);service.leave(2L,9L);
   when(members.existsById("9-2")).thenReturn(true);service.removeParticipant(1L,9L,2L);
   var data=org.mockito.ArgumentCaptor.forClass(SocialEventLeft.class);verify(publisher,times(1)).publishEvent(data.capture());org.junit.jupiter.api.Assertions.assertEquals("Code Supreme",data.getValue().actorName());
+  when(members.existsById("9-2")).thenReturn(false);service.removeParticipant(1L,9L,2L);
+  var removed=org.mockito.ArgumentCaptor.forClass(SocialEventRemoved.class);verify(publisher,times(1)).publishEvent(removed.capture());org.junit.jupiter.api.Assertions.assertEquals(2L,removed.getValue().participant());
+ }
+
+ @Test void removalNotificationContainsEventNameAndOnlyRemovedRecipient(){
+  var repo=mock(SocialEventRepository.class);var push=mock(FcmPushService.class);var tx=mock(PlatformTransactionManager.class);when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+  var event=new SocialEvent();event.setId(9L);event.setOwnerId(1L);event.setStatus("ACTIVE");event.setEndsAt(System.currentTimeMillis()+60000);event.setTitle("Moto görüş");when(repo.findById(9L)).thenReturn(Optional.of(event));
+  var em=mock(jakarta.persistence.EntityManager.class);var signals=new SocialEventSignals(mock(SimpMessagingTemplate.class),repo,push,tx,new DirectWorker());org.springframework.test.util.ReflectionTestUtils.setField(signals,"em",em);
+  try {
+   signals.removed(new SocialEventRemoved(9L,2L,"removed-test"));var data=org.mockito.ArgumentCaptor.forClass(Map.class);
+   verify(push).enqueue(eq("ELEHBER"),eq(List.of(2L)),eq("Tədbirdən çıxarıldınız"),eq("Moto görüş tədbirindən təşkilatçı tərəfindən çıxarıldınız."),data.capture(),eq(3600),eq("removed-test"));org.junit.jupiter.api.Assertions.assertEquals("participant_removed",data.getValue().get("activity"));org.junit.jupiter.api.Assertions.assertEquals("/social/events/9",data.getValue().get("route"));
+   var pref=new SocialPreference();pref.setEventsMuted(true);when(em.find(SocialPreference.class,2L)).thenReturn(pref);signals.removed(new SocialEventRemoved(9L,2L,"muted"));
+   when(em.find(SocialPreference.class,2L)).thenReturn(null);when(em.find(SocialMember.class,"9-2")).thenReturn(new SocialMember());signals.removed(new SocialEventRemoved(9L,2L,"rejoined"));verifyNoMoreInteractions(push);
+  }finally{signals.close();}
  }
 
 }

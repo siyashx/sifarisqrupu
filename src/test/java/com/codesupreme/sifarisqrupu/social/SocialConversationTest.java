@@ -66,6 +66,13 @@ class SocialConversationTest {
         events.join(a.getId(),id);assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));events.read(a.getId(),id);assertEquals(0L,events.unread(a.getId()).get("unread"));
         assertThrows(ResponseStatusException.class,()->events.share(b.getId(),id,false));
     }
+    @Test void removalNotificationOnlyTargetsRemovedParticipantAndRespectsMuteReadAndRejoin(){
+        long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null),false).get("id");events.join(b.getId(),id);events.join(c.getId(),id);events.read(b.getId(),id);
+        var data=Map.of("event","event_created","activity","participant_removed","socialEventId",""+id,"participantId",""+b.getId());
+        assertFalse(delivery.allows(data,b.getId()));events.removeParticipant(a.getId(),id,b.getId());assertTrue(delivery.allows(data,b.getId()));assertFalse(delivery.allows(data,a.getId()));assertFalse(delivery.allows(data,c.getId()));
+        events.mute(b.getId(),true);assertFalse(delivery.allows(data,b.getId()));events.mute(b.getId(),false);events.join(b.getId(),id);assertFalse(delivery.allows(data,b.getId()));
+        events.removeParticipant(a.getId(),id,b.getId());events.finish(a.getId(),id,false);assertFalse(delivery.allows(data,b.getId()));
+    }
     @Test void voluntaryLeaveNotifiesOnlyOwnerEvenAfterReadAndRespectsMuteAndRejoin(){
         long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null),false).get("id");events.join(b.getId(),id);events.join(c.getId(),id);events.read(a.getId(),id);
         var data=Map.of("event","event_created","activity","participant_left","socialEventId",""+id,"actorId",""+b.getId());
