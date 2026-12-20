@@ -16,8 +16,12 @@ import java.util.concurrent.*;
  private static final Logger log=LoggerFactory.getLogger(SocialEventSignals.class);
  private final SimpMessagingTemplate socket;private final SocialEventRepository events;private final FcmPushService push;private final TransactionTemplate transaction;
  @PersistenceContext private EntityManager em;
- private final ExecutorService worker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(128),task->{var t=new Thread(task,"social-event-push");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
- public SocialEventSignals(SimpMessagingTemplate socket,SocialEventRepository events,FcmPushService push,PlatformTransactionManager manager){this.socket=socket;this.events=events;this.push=push;transaction=new TransactionTemplate(manager);transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);}
+ private final ExecutorService worker;
+ @org.springframework.beans.factory.annotation.Autowired
+ public SocialEventSignals(SimpMessagingTemplate socket,SocialEventRepository events,FcmPushService push,PlatformTransactionManager manager){
+  this(socket,events,push,manager,new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(128),task->{var t=new Thread(task,"social-event-push");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy()));
+ }
+ SocialEventSignals(SimpMessagingTemplate socket,SocialEventRepository events,FcmPushService push,PlatformTransactionManager manager,ExecutorService worker){this.socket=socket;this.events=events;this.push=push;this.worker=worker;transaction=new TransactionTemplate(manager);transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);}
  @jakarta.annotation.PreDestroy public void close(){worker.shutdownNow();}
  @TransactionalEventListener public void changed(SocialEventChange change){
   var data=Map.<String,Object>of("eventId",change.eventId(),"kind",change.read()?"EVENT_READ":change.created()?"EVENT_CREATED":"EVENT_CHANGED");
@@ -28,7 +32,7 @@ import java.util.concurrent.*;
     var e=events.findById(change.eventId()).orElse(null);if(e==null||!SocialEventService.active(e))return;
     var recipients=e.getTestViewerId()!=null?List.of(e.getTestViewerId()):em.createQuery(RECIPIENT_QUERY,Long.class).setParameter("actor",change.actor()).getResultList();
     push.enqueue("ELEHBER",recipients,"Yeni tədbir",e.getTitle(),Map.of("scope","social","channel","social_events","event","event_created","socialEventId",e.getId(),"route","/social/events/"+e.getId()),3600,"social-event-created-"+e.getId());
-   });}catch(RuntimeException e){log.warn("Event push queue failed for {}",change.eventId());}
+   });}catch(RuntimeException e){log.warn("Event push queue failed for {} ({})",change.eventId(),e.getClass().getSimpleName());}
   });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}
  }
  @TransactionalEventListener public void joined(SocialEventJoined change){
@@ -44,7 +48,7 @@ import java.util.concurrent.*;
     // activity distinguishes membership updates without changing native routing/sound.
     var data=Map.<String,Object>of("scope","social","channel","social_events","event","event_created","activity","participant_joined","socialEventId",e.getId(),"actorId",change.actor(),"route","/social/events/"+e.getId());
     push.enqueue("ELEHBER",recipients,"Tədbirə yeni iştirakçı",SocialSignals.preview(name+" · "+e.getTitle()+" tədbirinə qoşuldu.",180),data,3600,change.notificationId());
-   });}catch(RuntimeException e){log.warn("Event join push queue failed for {}",change.eventId());}
+   });}catch(RuntimeException e){log.warn("Event join push queue failed for {} ({})",change.eventId(),e.getClass().getSimpleName());}
   });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}
  }
 
