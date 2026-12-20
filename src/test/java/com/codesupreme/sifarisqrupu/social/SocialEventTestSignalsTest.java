@@ -47,4 +47,28 @@ class SocialEventTestSignalsTest {
   }finally{signals.close();}
  }
 
+ @Test void voluntaryLeaveQueuesOnlyOwnerWithNameAndEventRoute(){
+  var repo=mock(SocialEventRepository.class);var push=mock(FcmPushService.class);var tx=mock(PlatformTransactionManager.class);when(tx.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+  var event=new SocialEvent();event.setId(9L);event.setOwnerId(1L);event.setStatus("ACTIVE");event.setEndsAt(System.currentTimeMillis()+60000);event.setTitle("Moto görüş");when(repo.findById(9L)).thenReturn(Optional.of(event));
+  var em=mock(jakarta.persistence.EntityManager.class);var signals=new SocialEventSignals(mock(SimpMessagingTemplate.class),repo,push,tx,new DirectWorker());org.springframework.test.util.ReflectionTestUtils.setField(signals,"em",em);
+  try{
+   signals.left(new SocialEventLeft(9L,2L,"Code Supreme","leave-test"));var data=org.mockito.ArgumentCaptor.forClass(Map.class);
+   verify(push).enqueue(eq("ELEHBER"),eq(List.of(1L)),eq("İştirakçı tədbirdən ayrıldı"),eq("Code Supreme · Moto görüş tədbirindən ayrıldı."),data.capture(),eq(3600),eq("leave-test"));
+   org.junit.jupiter.api.Assertions.assertEquals("participant_left",data.getValue().get("activity"));org.junit.jupiter.api.Assertions.assertEquals("/social/events/9",data.getValue().get("route"));
+   var pref=new SocialPreference();pref.setEventsMuted(true);when(em.find(SocialPreference.class,1L)).thenReturn(pref);signals.left(new SocialEventLeft(9L,2L,"Code Supreme","muted"));
+   when(em.find(SocialPreference.class,1L)).thenReturn(null);when(em.find(SocialMember.class,"9-2")).thenReturn(new SocialMember());signals.left(new SocialEventLeft(9L,2L,"Code Supreme","rejoined"));
+   verifyNoMoreInteractions(push);
+  }finally{signals.close();}
+ }
+ @Test void repeatedLeaveAndCreatorRemovalDoNotEmitExtraVoluntaryLeaveEvents(){
+  var social=mock(SocialService.class);var repo=mock(SocialEventRepository.class);var members=mock(SocialMemberRepository.class);var publisher=mock(org.springframework.context.ApplicationEventPublisher.class);
+  when(social.events()).thenReturn(publisher);var space=new SocialSpace();space.setId(99L);when(social.globalSpace()).thenReturn(space);
+  when(social.user(2L)).thenReturn(com.codesupreme.sifarisqrupu.model.user.User.builder().id(2L).name("Code Supreme").build());when(social.user(1L)).thenReturn(com.codesupreme.sifarisqrupu.model.user.User.builder().id(1L).build());
+  var event=new SocialEvent();event.setId(9L);event.setOwnerId(1L);event.setStatus("ACTIVE");event.setEndsAt(System.currentTimeMillis()+60000);when(repo.lock(9L)).thenReturn(Optional.of(event));when(members.existsById("9-2")).thenReturn(true,false);
+  var service=spy(new SocialEventService(social,repo,members,mock(SocialTemplateRepository.class),mock(SocialEventReadRepository.class)));doReturn(Map.of()).when(service).detail(anyLong(),anyLong());
+  service.leave(2L,9L);service.leave(2L,9L);
+  when(members.existsById("9-2")).thenReturn(true);service.removeParticipant(1L,9L,2L);
+  var data=org.mockito.ArgumentCaptor.forClass(SocialEventLeft.class);verify(publisher,times(1)).publishEvent(data.capture());org.junit.jupiter.api.Assertions.assertEquals("Code Supreme",data.getValue().actorName());
+ }
+
 }

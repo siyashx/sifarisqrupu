@@ -74,7 +74,14 @@ public class SocialEventService {
         if(e.getMaxParticipants()!=null&&members.countByEventId(id)>=e.getMaxParticipants())throw error(HttpStatus.CONFLICT,"Tədbir doludur.");
         addMember(actor,e);changed(e,actor);social.events().publishEvent(new SocialEventJoined(id,actor,"social-event-joined-"+id+"-"+UUID.randomUUID()));return detail(actor,id);
     }
-    public Map<String,Object> leave(Long actor,Long id){social.user(actor);var e=events.lock(id).orElseThrow();visible(e,actor);if(Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.CONFLICT,"Təşkilatçı tədbiri bitirə bilər.");members.deleteById(id+"-"+actor);changed(e,actor);return detail(actor,id);}
+    public Map<String,Object> leave(Long actor,Long id){
+        var user=social.user(actor);var e=events.lock(id).orElseThrow();visible(e,actor);
+        if(Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.CONFLICT,"Təşkilatçı tədbiri bitirə bilər.");
+        String key=id+"-"+actor;boolean wasMember=members.existsById(key);
+        members.deleteById(key);changed(e,actor);
+        if(wasMember)social.events().publishEvent(new SocialEventLeft(id,actor,Objects.toString(user.getName(),"İstifadəçi"),"social-event-left-"+id+"-"+UUID.randomUUID()));
+        return detail(actor,id);
+    }
     public Map<String,Object> removeParticipant(Long actor,Long id,Long participant){
         social.user(actor);var e=events.lock(id).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Tədbir tapılmadı."));visible(e,actor);
         if(!Objects.equals(actor,e.getOwnerId()))throw error(HttpStatus.FORBIDDEN,"İştirakçını yalnız təşkilatçı çıxara bilər.");

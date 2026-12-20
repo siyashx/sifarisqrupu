@@ -52,4 +52,18 @@ import java.util.concurrent.*;
   });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}
  }
 
+ @TransactionalEventListener public void left(SocialEventLeft change){
+  try{worker.execute(()->{
+   try{transaction.executeWithoutResult(status->{
+    var e=events.findById(change.eventId()).orElse(null);if(e==null||!SocialEventService.active(e)||Objects.equals(e.getOwnerId(),change.actor()))return;
+    if(e.getTestViewerId()!=null&&!Objects.equals(e.getTestViewerId(),e.getOwnerId()))return;
+    if(em.find(SocialMember.class,e.getId()+"-"+change.actor())!=null)return;
+    var preference=em.find(SocialPreference.class,e.getOwnerId());if(preference!=null&&preference.isEventsMuted())return;
+    String name=SocialSignals.preview(Objects.toString(change.actorName(),"İstifadəçi"),60);if(name.isBlank())name="İstifadəçi";
+    var data=Map.<String,Object>of("scope","social","channel","social_events","event","event_created","activity","participant_left","socialEventId",e.getId(),"actorId",change.actor(),"route","/social/events/"+e.getId());
+    push.enqueue("ELEHBER",List.of(e.getOwnerId()),"İştirakçı tədbirdən ayrıldı",SocialSignals.preview(name+" · "+e.getTitle()+" tədbirindən ayrıldı.",180),data,3600,change.notificationId());
+   });}catch(RuntimeException e){log.warn("Event leave push queue failed for {} ({})",change.eventId(),e.getClass().getSimpleName());}
+  });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}
+ }
+
 }

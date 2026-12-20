@@ -18,6 +18,10 @@ public class SocialDeliveryGuard {
             if("event_created".equals(data.get("event"))){
                 var e=events.findById(Long.valueOf(data.get("socialEventId"))).orElse(null);
                 if(e==null||(e.getTestViewerId()!=null&&!Objects.equals(e.getTestViewerId(),userId))||!SocialEventService.active(e)||preferences.findById(userId).map(SocialPreference::isEventsMuted).orElse(false))return false;
+                if("participant_left".equals(data.get("activity"))){
+                    Long actor=Long.valueOf(data.get("actorId"));
+                    return Objects.equals(e.getOwnerId(),userId)&&!Objects.equals(actor,userId)&&em.find(SocialMember.class,e.getId()+"-"+actor)==null;
+                }
                 if("participant_joined".equals(data.get("activity"))){
                     Long actor=Long.valueOf(data.get("actorId"));
                     return !Objects.equals(actor,userId)&&em.find(SocialMember.class,e.getId()+"-"+actor)!=null&&(Objects.equals(e.getOwnerId(),userId)||em.find(SocialMember.class,e.getId()+"-"+userId)!=null);

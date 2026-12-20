@@ -66,6 +66,13 @@ class SocialConversationTest {
         events.join(a.getId(),id);assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));events.read(a.getId(),id);assertEquals(0L,events.unread(a.getId()).get("unread"));
         assertThrows(ResponseStatusException.class,()->events.share(b.getId(),id,false));
     }
+    @Test void voluntaryLeaveNotifiesOnlyOwnerEvenAfterReadAndRespectsMuteAndRejoin(){
+        long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null),false).get("id");events.join(b.getId(),id);events.join(c.getId(),id);events.read(a.getId(),id);
+        var data=Map.of("event","event_created","activity","participant_left","socialEventId",""+id,"actorId",""+b.getId());
+        assertFalse(delivery.allows(data,a.getId()));events.leave(b.getId(),id);assertTrue(delivery.allows(data,a.getId()));assertFalse(delivery.allows(data,b.getId()));assertFalse(delivery.allows(data,c.getId()));
+        events.mute(a.getId(),true);assertFalse(delivery.allows(data,a.getId()));events.mute(a.getId(),false);
+        events.join(b.getId(),id);assertFalse(delivery.allows(data,a.getId()));events.leave(b.getId(),id);events.finish(a.getId(),id,false);assertFalse(delivery.allows(data,a.getId()));
+    }
     @Test void joinNotificationsTargetCreatorAndExistingMembersAndIgnoreReadButRespectMuteAndRemoval(){
         var outsider=add("Outsider");long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null),false).get("id");events.join(b.getId(),id);events.join(c.getId(),id);em.flush();
         var recipients=em.createQuery(SocialEventSignals.JOIN_RECIPIENT_QUERY,Long.class).setParameter("event",id).setParameter("actor",c.getId()).getResultList();assertEquals(Set.of(a.getId(),b.getId()),new HashSet<>(recipients));
