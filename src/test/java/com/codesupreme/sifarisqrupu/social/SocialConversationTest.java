@@ -106,6 +106,27 @@ class SocialConversationTest {
         assertTrue(((List<?>)conversations.feed(courier,fresh,null,null,40).get("items")).isEmpty());
     }
 
+    @Test void orderUnreadIsPrivateCountsOnlyPeerMessagesAndClearsAfterRead() {
+        long id=order.getId();
+        assertEquals(0,conversations.orderState(a.getId(),id).get("unread"));
+        assertTrue(messages.spaces().findBySpaceKey("O-"+id+"-"+b.getId()).isEmpty());
+        assertThrows(ResponseStatusException.class,()->conversations.orderState(c.getId(),id));
+        long room=(Long)conversations.order(a.getId(),id).get("id");
+        conversations.send(a.getId(),room,send("Customer"));
+        conversations.send(b.getId(),room,send("Courier"));
+        assertEquals(1L,conversations.orderState(a.getId(),id).get("unread"));
+        assertEquals(1L,conversations.orderState(b.getId(),id).get("unread"));
+        conversations.read(a.getId(),room,2L);
+        assertEquals(0L,conversations.orderState(a.getId(),id).get("unread"));
+        assertEquals(1L,conversations.orderState(b.getId(),id).get("unread"));
+        assertEquals(b.getPhoneNumber(),conversations.feed(a.getId(),room,null,null,40).get("peerPhone"));
+        long direct=(Long)conversations.direct(a.getId(),b.getId()).get("id");
+        assertFalse(conversations.feed(a.getId(),direct,null,null,40).containsKey("peerPhone"));
+        order.setStatus("completed");
+        assertEquals(true,conversations.orderState(a.getId(),id).get("closed"));
+        assertEquals(0,conversations.orderState(a.getId(),id).get("unread"));
+    }
+
     @Test void noReplyEditOrDeleteInOrderChat() {
         Long room=(Long)conversations.order(a.getId(),order.getId()).get("id");
         Long id=(Long)conversations.send(a.getId(),room,send("Salam")).get("id");
