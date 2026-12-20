@@ -79,7 +79,7 @@ public class SocialEventService {
         visible(e,actor);if(!active(e))throw error(HttpStatus.CONFLICT,"Tədbir bitib.");
         if(members.existsByEventIdAndUserId(id,actor))return detail(actor,id);
         if(e.getMaxParticipants()!=null&&members.countByEventId(id)>=e.getMaxParticipants())throw error(HttpStatus.CONFLICT,"Tədbir doludur.");
-        addMember(actor,e);changed(e,actor);return detail(actor,id);
+        addMember(actor,e);changed(e,actor);social.events().publishEvent(new SocialEventJoined(id,actor,"social-event-joined-"+id+"-"+UUID.randomUUID()));return detail(actor,id);
     }
     public Map<String,Object> leave(Long actor,Long id){social.user(actor);var e=events.lock(id).orElseThrow();visible(e,actor);if(Objects.equals(e.getOwnerId(),actor))throw error(HttpStatus.CONFLICT,"Təşkilatçı tədbiri bitirə bilər.");members.deleteById(id+"-"+actor);changed(e,actor);return detail(actor,id);}
     public Map<String,Object> removeParticipant(Long actor,Long id,Long participant){

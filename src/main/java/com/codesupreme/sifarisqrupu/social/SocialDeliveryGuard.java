@@ -10,13 +10,19 @@ public class SocialDeliveryGuard {
     private final SocialSpaceRepository spaces;private final SocialPreferenceRepository preferences;private final SocialBlockRepository blocks;private final OrderRepository orders;private final UserRepository users;private final SocialReadRepository reads;
     private final SocialMessageRepository messages;
     private final SocialEventRepository events;private final SocialEventReadRepository eventReads;
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager em;
     public SocialDeliveryGuard(SocialSpaceRepository spaces,SocialPreferenceRepository preferences,SocialBlockRepository blocks,OrderRepository orders,UserRepository users,SocialReadRepository reads,SocialMessageRepository messages,SocialEventRepository events,SocialEventReadRepository eventReads){this.spaces=spaces;this.preferences=preferences;this.blocks=blocks;this.orders=orders;this.users=users;this.reads=reads;this.messages=messages;this.events=events;this.eventReads=eventReads;}
     @Transactional(readOnly=true) public boolean allows(Map<String,String> data,Long userId){
         if(!users.findById(userId).map(u->!Boolean.TRUE.equals(u.getIsDisable())).orElse(false))return false;
         try{
             if("event_created".equals(data.get("event"))){
                 var e=events.findById(Long.valueOf(data.get("socialEventId"))).orElse(null);
-                return e!=null&&(e.getTestViewerId()==null||Objects.equals(e.getTestViewerId(),userId))&&SocialEventService.active(e)&&!Objects.equals(e.getOwnerId(),userId)&&!preferences.findById(userId).map(SocialPreference::isEventsMuted).orElse(false)&&!eventReads.existsByEventIdAndUserId(e.getId(),userId);
+                if(e==null||(e.getTestViewerId()!=null&&!Objects.equals(e.getTestViewerId(),userId))||!SocialEventService.active(e)||preferences.findById(userId).map(SocialPreference::isEventsMuted).orElse(false))return false;
+                if("participant_joined".equals(data.get("activity"))){
+                    Long actor=Long.valueOf(data.get("actorId"));
+                    return !Objects.equals(actor,userId)&&em.find(SocialMember.class,e.getId()+"-"+actor)!=null&&(Objects.equals(e.getOwnerId(),userId)||em.find(SocialMember.class,e.getId()+"-"+userId)!=null);
+                }
+                return !Objects.equals(e.getOwnerId(),userId)&&!eventReads.existsByEventIdAndUserId(e.getId(),userId);
             }
             var s=spaces.findById(Long.valueOf(data.get("conversationId"))).orElse(null);if(s==null)return false;
             long sequence=Long.parseLong(data.getOrDefault("messageSequence","0"));if(sequence<=0)return false;

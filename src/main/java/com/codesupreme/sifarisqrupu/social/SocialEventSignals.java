@@ -12,6 +12,7 @@ import java.util.concurrent.*;
 
 @Component public class SocialEventSignals {
  static final String RECIPIENT_QUERY="select distinct d.userId from PushDevice d where d.appCode='ELEHBER' and d.enabled=true and d.userId<>:actor and not exists(select p.userId from SocialPreference p where p.userId=d.userId and p.eventsMuted=true)";
+ static final String JOIN_RECIPIENT_QUERY="select distinct m.userId from SocialMember m where m.eventId=:event and m.userId<>:actor and not exists(select p.userId from SocialPreference p where p.userId=m.userId and p.eventsMuted=true)";
  private static final Logger log=LoggerFactory.getLogger(SocialEventSignals.class);
  private final SimpMessagingTemplate socket;private final SocialEventRepository events;private final FcmPushService push;private final TransactionTemplate transaction;
  @PersistenceContext private EntityManager em;
@@ -30,4 +31,21 @@ import java.util.concurrent.*;
    });}catch(RuntimeException e){log.warn("Event push queue failed for {}",change.eventId());}
   });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}
  }
+ @TransactionalEventListener public void joined(SocialEventJoined change){
+  try{worker.execute(()->{
+   try{transaction.executeWithoutResult(status->{
+    var e=events.findById(change.eventId()).orElse(null);if(e==null||!SocialEventService.active(e))return;
+    var membership=em.find(SocialMember.class,e.getId()+"-"+change.actor());if(membership==null)return;
+    var actor=em.find(com.codesupreme.sifarisqrupu.model.user.User.class,change.actor());if(actor==null)return;
+    var recipients=em.createQuery(JOIN_RECIPIENT_QUERY,Long.class).setParameter("event",e.getId()).setParameter("actor",change.actor()).getResultList();
+    if(e.getTestViewerId()!=null)recipients=recipients.stream().filter(e.getTestViewerId()::equals).toList();
+    String name=SocialSignals.preview(Objects.toString(actor.getName(),"İstifadəçi"),60);if(name.isBlank())name="İstifadəçi";
+    // event_created is the installed clients' event-notification category;
+    // activity distinguishes membership updates without changing native routing/sound.
+    var data=Map.<String,Object>of("scope","social","channel","social_events","event","event_created","activity","participant_joined","socialEventId",e.getId(),"actorId",change.actor(),"route","/social/events/"+e.getId());
+    push.enqueue("ELEHBER",recipients,"Tədbirə yeni iştirakçı",SocialSignals.preview(name+" · "+e.getTitle()+" tədbirinə qoşuldu.",180),data,3600,change.notificationId());
+   });}catch(RuntimeException e){log.warn("Event join push queue failed for {}",change.eventId());}
+  });}catch(RejectedExecutionException e){log.warn("Event push queue full for {}",change.eventId());}
+ }
+
 }

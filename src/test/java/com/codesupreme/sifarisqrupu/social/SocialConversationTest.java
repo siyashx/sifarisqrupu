@@ -66,6 +66,15 @@ class SocialConversationTest {
         events.join(a.getId(),id);assertEquals(2L,events.detail(a.getId(),id).get("participantCount"));events.read(a.getId(),id);assertEquals(0L,events.unread(a.getId()).get("unread"));
         assertThrows(ResponseStatusException.class,()->events.share(b.getId(),id,false));assertThrows(ResponseStatusException.class,()->events.createTest(c.getId(),"Moto görüş",2));
     }
+    @Test void joinNotificationsTargetCreatorAndExistingMembersAndIgnoreReadButRespectMuteAndRemoval(){
+        var outsider=add("Outsider");long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null),false).get("id");events.join(b.getId(),id);events.join(c.getId(),id);em.flush();
+        var recipients=em.createQuery(SocialEventSignals.JOIN_RECIPIENT_QUERY,Long.class).setParameter("event",id).setParameter("actor",c.getId()).getResultList();assertEquals(Set.of(a.getId(),b.getId()),new HashSet<>(recipients));
+        var data=Map.of("event","event_created","activity","participant_joined","socialEventId",""+id,"actorId",""+c.getId());
+        events.read(a.getId(),id);events.read(b.getId(),id);assertTrue(delivery.allows(data,a.getId()));assertTrue(delivery.allows(data,b.getId()));assertFalse(delivery.allows(data,c.getId()));assertFalse(delivery.allows(data,outsider.getId()));
+        events.mute(b.getId(),true);assertFalse(delivery.allows(data,b.getId()));em.flush();assertEquals(List.of(a.getId()),em.createQuery(SocialEventSignals.JOIN_RECIPIENT_QUERY,Long.class).setParameter("event",id).setParameter("actor",c.getId()).getResultList());
+        events.mute(b.getId(),false);events.removeParticipant(a.getId(),id,b.getId());assertFalse(delivery.allows(data,b.getId()));
+        events.leave(c.getId(),id);assertFalse(delivery.allows(data,a.getId()));
+    }
     @Test void onlyEventCreatorCanRemoveOthersAndCapacityIsReleased(){
         long id=(Long)events.create(a.getId(),new SocialEventService.Create("Moto görüş","",null,2),false).get("id");events.join(b.getId(),id);
         assertThrows(ResponseStatusException.class,()->events.removeParticipant(b.getId(),id,a.getId()));
