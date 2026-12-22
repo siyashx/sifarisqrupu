@@ -14,8 +14,9 @@ import static com.codesupreme.sifarisqrupu.social.SocialService.error;
 
 @Service @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 public class SocialEventService {
-    public record Create(String title,String place,Long startsAt,Integer maxParticipants) {
-        public Create(String title,String place,Long startsAt){this(title,place,startsAt,null);}
+    public record Create(String title,String place,Long startsAt,Integer maxParticipants,Double latitude,Double longitude) {
+        public Create(String title,String place,Long startsAt){this(title,place,startsAt,null,null,null);}
+        public Create(String title,String place,Long startsAt,Integer maxParticipants){this(title,place,startsAt,maxParticipants,null,null);}
     }
     static final List<String> BUILTIN=List.of("Çay içirəm, gələn var?","Çay içirəm","Moto görüş","Birlikdə gəzintiyə çıxaq","Şəhər turu","Axşam moto gəzintisi","Səhər moto gəzintisi","Həftəsonu moto tur","Dənizkənarı görüş","Parkda görüş","Kofe fasiləsi","Nahar fasiləsi","Şam yeməyi","Kuryer dostlarla görüş","Yeni başlayanlar üçün görüş","Təhlükəsiz sürüş söhbəti","Moto baxım görüşü","Moto yuma görüşü","Avadanlıq və dəbilqə söhbəti","Moto təcrübə paylaşımı","Marşrut planlama görüşü","Birlikdə fotosessiya","Qısa istirahət fasiləsi","Səhər yeməyi görüşü","İdman görüşü","Könüllü yardım görüşü");
     private final SocialService social;
@@ -31,18 +32,27 @@ public class SocialEventService {
     }
     static boolean active(SocialEvent e){return "ACTIVE".equals(e.getStatus())&&e.getEndsAt()>System.currentTimeMillis();}
     static Map<String,Object> summary(SocialEvent e,long count){
-        var out=new LinkedHashMap<String,Object>();out.put("id",e.getId());out.put("ownerId",e.getOwnerId());out.put("title",e.getTitle());out.put("place",Objects.toString(e.getPlace(),""));out.put("startsAt",Instant.ofEpochMilli(e.getStartsAt()).toString());out.put("endsAt",Instant.ofEpochMilli(e.getEndsAt()).toString());out.put("status",active(e)?"ACTIVE":"FINISHED");out.put("participantCount",count);out.put("maxParticipants",e.getMaxParticipants());out.put("full",e.getMaxParticipants()!=null&&count>=e.getMaxParticipants());return out;
+        var out=new LinkedHashMap<String,Object>();out.put("id",e.getId());out.put("ownerId",e.getOwnerId());out.put("title",e.getTitle());out.put("place",Objects.toString(e.getPlace(),""));out.put("latitude",e.getLatitude());out.put("longitude",e.getLongitude());out.put("startsAt",Instant.ofEpochMilli(e.getStartsAt()).toString());out.put("endsAt",Instant.ofEpochMilli(e.getEndsAt()).toString());out.put("status",active(e)?"ACTIVE":"FINISHED");out.put("participantCount",count);out.put("maxParticipants",e.getMaxParticipants());out.put("full",e.getMaxParticipants()!=null&&count>=e.getMaxParticipants());return out;
+    }
+    static void validateLocation(Double latitude, Double longitude) {
+        if(latitude==null && longitude==null)return;
+        if(latitude==null || longitude==null || !Double.isFinite(latitude) ||
+            !Double.isFinite(longitude) || latitude < -90 || latitude > 90 ||
+            longitude < -180 || longitude > 180) {
+            throw error(HttpStatus.BAD_REQUEST,"Görüş yerini xəritədən yenidən seçin.");
+        }
     }
     SocialEvent event(Long id){return events.findById(id).orElseThrow(()->error(HttpStatus.NOT_FOUND,"Tədbir tapılmadı."));}
     private boolean allowedTitle(String title){var all=templates.findAll();var match=all.stream().filter(t->t.getTitle().equals(title)).findFirst();return match.map(SocialTemplate::isActive).orElse(BUILTIN.contains(title));}
     public Map<String,Object> create(Long actor,Create request,boolean admin){
         if(!admin){social.writable(actor);social.lockUser(actor);}
         String title=Objects.toString(request.title(),"").trim(),place=Objects.toString(request.place(),"").trim();
+        validateLocation(request.latitude(),request.longitude());
         long now=System.currentTimeMillis(),start=request.startsAt()==null?now:request.startsAt();
         Integer max=request.maxParticipants();
         if(title.isEmpty()||title.length()>120||place.length()>240||start<now-86_400_000||start>now+180L*86_400_000||max!=null&&(max<2||max>100))throw error(HttpStatus.BAD_REQUEST,"Tədbirin məlumatlarını düzgün doldurun.");
         if(!admin&&!allowedTitle(title))throw error(HttpStatus.BAD_REQUEST,"Siyahıdan tədbir seçin.");
-        var e=new SocialEvent();e.setTitle(title);e.setPlace(place);e.setOwnerId(admin?0L:actor);e.setStartsAt(start);e.setEndsAt(start+86_400_000);e.setStatus("ACTIVE");e.setMaxParticipants(max);events.saveAndFlush(e);
+        var e=new SocialEvent();e.setTitle(title);e.setPlace(place);e.setLatitude(request.latitude());e.setLongitude(request.longitude());e.setOwnerId(admin?0L:actor);e.setStartsAt(start);e.setEndsAt(start+86_400_000);e.setStatus("ACTIVE");e.setMaxParticipants(max);events.saveAndFlush(e);
         if(!admin)addMember(actor,e);
         social.events().publishEvent(new SocialEventChange(e.getId(),actor,true,false));return detail(actor,e.getId());
     }

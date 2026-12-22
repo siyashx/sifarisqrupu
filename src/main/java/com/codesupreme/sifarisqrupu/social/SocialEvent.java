@@ -6,6 +6,8 @@ public class SocialEvent {
     @Column(nullable=false) private Long ownerId;
     @Column(nullable=false,length=120) private String title;
     @Column(length=240) private String place;
+    private Double latitude;
+    private Double longitude;
     private long startsAt;private long endsAt;
     @Column(nullable=false,length=12) private String status;
     private Long sharedMessageId;
